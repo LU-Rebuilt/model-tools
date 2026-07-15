@@ -170,6 +170,12 @@ component. When the render asset is a KFM it pulls in both the model NIF and the
 whole set of KFs it references. See
 [`lu-assets/src/usd/object_to_usd.h`](https://github.com/LU-Rebuilt/lu-assets/tree/main/src/usd).
 
+`--max-anims N` caps the number of animation clips. Some objects (the player
+minifig has ~1100) carry so many clips that the resulting 80+ MB stage can crash
+an interactive Blender session, even though the file is valid — cap it (e.g.
+`--max-anims 20`) for a light, openable file. `--no-anims` skips animation
+entirely (model + collision only).
+
 **Building:** `nif2usd`, `usd2nif`, `kf2usd`, `hkx2usd` and `object2usd` require
 OpenUSD (see Requirements) and are built by default; pass
 `-DMODEL_TOOLS_BUILD_USD=OFF` to skip them (and the OpenUSD dependency) if you

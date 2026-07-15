@@ -21,7 +21,10 @@ void usage(const char* a0) {
         "  %s --lot <id> --cdclient <db.sqlite> --client-root <dir> [out.usda]\n"
         "\n"
         "  Composes a model + its animations (+ collision) into one USD stage.\n"
-        "  --client-root is the packed or unpacked client directory (VFS root).\n",
+        "  --client-root is the packed or unpacked client directory (VFS root).\n"
+        "  --max-anims N  cap animation clips (a minifig has ~1100, which can\n"
+        "                 overwhelm an interactive DCC viewport). --no-anims skips\n"
+        "                 animation entirely.\n",
         a0, a0);
 }
 
@@ -31,6 +34,7 @@ int main(int argc, char** argv) {
     std::string kfm, cdb, client_root, out;
     int32_t lot = -1;
     bool have_lot = false;
+    lu::assets::ObjectToUsdOptions options;
 
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
@@ -38,6 +42,8 @@ int main(int argc, char** argv) {
         else if (a == "--lot" && i + 1 < argc) { lot = std::atoi(argv[++i]); have_lot = true; }
         else if (a == "--cdclient" && i + 1 < argc) cdb = argv[++i];
         else if (a == "--client-root" && i + 1 < argc) client_root = argv[++i];
+        else if (a == "--max-anims" && i + 1 < argc) options.max_animations = std::atoi(argv[++i]);
+        else if (a == "--no-anims") options.include_animation = false;
         else if (a == "-h" || a == "--help") { usage(argv[0]); return 0; }
         else if (out.empty()) out = a;
     }
@@ -65,9 +71,9 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "error: cannot open cdclient: %s\n", cdb.c_str());
                 return 1;
             }
-            lu::assets::object_from_lot(lot, cd, vfs, out);
+            lu::assets::object_from_lot(lot, cd, vfs, out, options);
         } else {
-            lu::assets::object_from_kfm(kfm, vfs, out);
+            lu::assets::object_from_kfm(kfm, vfs, out, options);
         }
     } catch (const std::exception& e) {
         std::fprintf(stderr, "error: %s\n", e.what());
