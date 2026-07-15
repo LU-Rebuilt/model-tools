@@ -20,7 +20,8 @@ void usage(const char* argv0) {
         "Usage: %s <input.nif> [output.usd|.usda|.usdc]\n"
         "  Converts a NIF model to a USD stage.\n"
         "  Output defaults to <input>.usda (text). Use a .usdc extension for\n"
-        "  a binary crate. --y-up bakes NIF Z-up into USD Y-up.\n",
+        "  a binary crate. The stage is Y-up (LU geometry is Y-up); --z-up bakes\n"
+        "  a rotation and tags the stage Z-up instead.\n",
         argv0);
 }
 
@@ -33,8 +34,8 @@ int main(int argc, char** argv) {
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
-        if (arg == "--y-up") {
-            options.convert_to_y_up = true;
+        if (arg == "--z-up") {
+            options.convert_to_z_up = true;
         } else if (arg == "-h" || arg == "--help") {
             usage(argv[0]);
             return 0;

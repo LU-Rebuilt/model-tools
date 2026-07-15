@@ -80,4 +80,7 @@ if(MODEL_TOOLS_BUILD_USD)
 
     add_executable(hkx2usd src/hkx2usd/main.cpp)
     target_link_libraries(hkx2usd PRIVATE lu_assets_usd)
+
+    add_executable(object2usd src/object2usd/main.cpp)
+    target_link_libraries(object2usd PRIVATE lu_assets_usd)
 endif()

@@ -151,9 +151,29 @@ Blender/Houdini/Maya or usdview. Convex-hull, box and mesh shapes are all
 tessellated; the original Havok shape class is kept as a `lu:hkxShapeType`
 attribute.
 
-**Building:** `nif2usd`, `usd2nif`, `kf2usd` and `hkx2usd` require OpenUSD (see
-Requirements) and are built by default; pass `-DMODEL_TOOLS_BUILD_USD=OFF` to
-skip them (and the OpenUSD dependency) if you only want the Qt viewers.
+### object2usd
+
+Compose a *whole object* — model + its complete animation set + collision —
+into one USD stage.
+
+```
+object2usd --kfm <res-path.kfm> --client-root <dir> [out.usda|.usdc]
+object2usd --lot <id> --cdclient <db.sqlite> --client-root <dir> [out.usda|.usdc]
+```
+
+Drive it either from a KFM animation manifest or from a CDClient LOT.
+`--client-root` is the packed or unpacked client directory (the VFS root used to
+resolve the referenced NIF/KF/ETK/HKX files). The composed stage is a single
+`SkelRoot` holding the model geometry, one `UsdSkelAnimation` per clip (with ETK
+event keys and KFM transition metadata), and a `Collision` scope per physics
+component. When the render asset is a KFM it pulls in both the model NIF and the
+whole set of KFs it references. See
+[`lu-assets/src/usd/object_to_usd.h`](https://github.com/LU-Rebuilt/lu-assets/tree/main/src/usd).
+
+**Building:** `nif2usd`, `usd2nif`, `kf2usd`, `hkx2usd` and `object2usd` require
+OpenUSD (see Requirements) and are built by default; pass
+`-DMODEL_TOOLS_BUILD_USD=OFF` to skip them (and the OpenUSD dependency) if you
+only want the Qt viewers.
 
 ## Requirements
 
