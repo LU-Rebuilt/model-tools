@@ -74,6 +74,16 @@ lxfml_viewer [file.lxfml or file.lxf]
 
 **Setup:** Set the client root to the game's `res/` directory so the viewer can find brick geometry files in `brickprimitives/lod0/`.
 
+## USD tools (⚠️ work in progress)
+
+The `nif2usd` / `usd2nif` / `kf2usd` / `hkx2usd` / `object2usd` tools below are
+under active development. Static geometry, materials, textures and collision
+export work and validate under `usdchecker`; **skeletal animation playback does
+not yet deform the mesh correctly** and a stray oversized display bone remains
+on composed rigs. See
+[`lu-assets/src/usd/README.md`](https://github.com/LU-Rebuilt/lu-assets/tree/main/src/usd)
+for details. Treat animated output as experimental.
+
 ### nif2usd
 
 Console tool (no Qt) that exports a NIF model to a [Universal Scene
