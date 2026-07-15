@@ -77,12 +77,12 @@ lxfml_viewer [file.lxfml or file.lxf]
 ## USD tools (⚠️ work in progress)
 
 The `nif2usd` / `usd2nif` / `kf2usd` / `hkx2usd` / `object2usd` tools below are
-under active development. Static geometry, materials, textures and collision
-export work and validate under `usdchecker`; **skeletal animation playback does
-not yet deform the mesh correctly** and a stray oversized display bone remains
-on composed rigs. See
+under active development (beta). Static geometry, materials, textures and
+collision export work and validate under `usdchecker`; composed rigs import into
+Blender and the skinned mesh **deforms correctly on playback**. A stray oversized
+display bone and a few per-clip decompose warnings remain. See
 [`lu-assets/src/usd/README.md`](https://github.com/LU-Rebuilt/lu-assets/tree/main/src/usd)
-for details. Treat animated output as experimental.
+for details.
 
 ### nif2usd
 
