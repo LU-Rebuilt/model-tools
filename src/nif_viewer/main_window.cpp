@@ -214,19 +214,10 @@ void MainWindow::buildTree() {
     // File info
     auto* fileItem = new QTreeWidgetItem(tree_);
     fileItem->setText(0, "NIF File");
-    fileItem->setText(1, QString("v%1 | %2 blocks | user=%3/%4")
+    fileItem->setText(1, QString("v%1 | %2 blocks | user=%3")
         .arg(nif.version, 0, 16).arg(nif.num_blocks)
-        .arg(nif.user_version).arg(nif.user_version_2));
+        .arg(nif.user_version));
     fileItem->setExpanded(true);
-
-    // Export info
-    for (int i = 0; i < 3; i++) {
-        if (!nif.export_info[i].empty()) {
-            auto* ei = new QTreeWidgetItem(fileItem);
-            ei->setText(0, i == 0 ? "Exporter" : (i == 1 ? "Version" : "Author"));
-            ei->setText(1, QString::fromStdString(nif.export_info[i]));
-        }
-    }
 
     // Block types summary
     if (!nif.block_types.empty()) {
