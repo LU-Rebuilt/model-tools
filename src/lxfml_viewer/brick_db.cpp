@@ -14,7 +14,7 @@ namespace lxfml_viewer {
 namespace {
 
 bool ends_with_g(const std::string& name) {
-    // Match .g, .g1, .g2, .g3, .g4
+    // Match .g and .g1 to .g9 (the 1.10.64 client has up to 60671.g8)
     auto dot = name.rfind('.');
     if (dot == std::string::npos) return false;
     auto ext = name.substr(dot);
@@ -29,6 +29,9 @@ std::string filename_from_path(const std::string& path) {
     auto sep = path.find_last_of("/\\");
     return (sep == std::string::npos) ? path : path.substr(sep + 1);
 }
+
+// ".g?" also lets other extensions through; ends_with_g decides.
+const QStringList kGeometryFilters = {"*.g", "*.g?"};
 
 } // anonymous namespace
 
@@ -59,7 +62,7 @@ void BrickDB::loadFromDirectory(const std::string& path) {
 
     // Also walk the given path itself if it looks like a primitives dir
     // (user might point directly to a lod0 folder)
-    QDirIterator it(dir.absolutePath(), {"*.g", "*.g1", "*.g2", "*.g3", "*.g4"},
+    QDirIterator it(dir.absolutePath(), kGeometryFilters,
                     QDir::Files, QDirIterator::NoIteratorFlags);
     if (it.hasNext()) {
         indexDirectory(dir.absolutePath().toStdString());
@@ -72,12 +75,13 @@ void BrickDB::loadFromZip(const std::string& zipPath) {
 
 void BrickDB::indexDirectory(const std::string& dir) {
     QDirIterator it(QString::fromStdString(dir),
-                    {"*.g", "*.g1", "*.g2", "*.g3", "*.g4"},
+                    kGeometryFilters,
                     QDir::Files, QDirIterator::Subdirectories);
     while (it.hasNext()) {
         it.next();
         std::string fullPath = it.filePath().toStdString();
         std::string name = it.fileName().toStdString();
+        if (!ends_with_g(name)) continue;
         // Store by filename for lookup
         Entry entry;
         entry.filePath = fullPath;

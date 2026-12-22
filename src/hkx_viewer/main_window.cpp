@@ -105,8 +105,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             "<li><b style='color:#33ff55'>Green</b> — Sphere (hkpSphereShape)</li>"
             "<li><b style='color:#ffee33'>Yellow</b> — Capsule / Cylinder</li>"
             "<li><b style='color:#33ccdd'>Cyan</b> — Convex Vertices (hkpConvexVerticesShape)</li>"
-            "<li><b style='color:#ff6644'>Red/Orange</b> — Triangle Mesh / Compressed Mesh</li>"
-            "<li><b style='color:#cc88ff'>Purple</b> — Extended Mesh / Simple Container</li>"
+            "<li><b style='color:#ff6644'>Red/Orange</b> — Triangle / Simple / Extended / Compressed Mesh</li>"
             "</ul>"
             "<h3>Scene Meshes</h3>"
             "<ul>"
@@ -319,7 +318,9 @@ static void addShapeToTreeImpl(QTreeWidgetItem* parent, const Hkx::ShapeInfo& sh
     if (shape.numVertices > 0) details << QString("%1 verts").arg(shape.numVertices);
     if (shape.numTriangles > 0 || !shape.triangles.empty())
         details << QString("%1 tris").arg(shape.numTriangles > 0 ? shape.numTriangles : static_cast<int>(shape.triangles.size()));
-    if (!shape.planeEquations.empty()) details << QString("%1 planes").arg(shape.planeEquations.size());
+    // Mesh shapes keep their vertices in planeEquations
+    if (shape.type == Hkx::ShapeType::ConvexVertices && !shape.planeEquations.empty())
+        details << QString("%1 planes").arg(shape.planeEquations.size());
     if (shape.type == Hkx::ShapeType::Box)
         details << QString("half=(%1,%2,%3)")
             .arg(static_cast<double>(shape.halfExtents.x), 0, 'f', 2)
@@ -327,8 +328,10 @@ static void addShapeToTreeImpl(QTreeWidgetItem* parent, const Hkx::ShapeInfo& sh
             .arg(static_cast<double>(shape.halfExtents.z), 0, 'f', 2);
     if (shape.type == Hkx::ShapeType::Sphere)
         details << QString("r=%1").arg(static_cast<double>(shape.radius), 0, 'f', 2);
-    if (shape.type == Hkx::ShapeType::Capsule || shape.type == Hkx::ShapeType::Cylinder)
+    if (shape.type == Hkx::ShapeType::Capsule)
         details << QString("r=%1").arg(static_cast<double>(shape.radius), 0, 'f', 2);
+    if (shape.type == Hkx::ShapeType::Cylinder)  // radius is only the convex margin
+        details << QString("r=%1").arg(static_cast<double>(shape.cylRadius), 0, 'f', 2);
     if (shape.compressedMesh)
         details << QString("%1 chunks, %2 bigTris").arg(shape.compressedMesh->chunks.size())
             .arg(shape.compressedMesh->bigTriangles.size());
