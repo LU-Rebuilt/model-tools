@@ -46,6 +46,7 @@ bool NifGLWidget::loadNif(const std::vector<uint8_t>& data) {
 void NifGLWidget::buildMeshData(const lu::assets::NifFile& nif) {
     clearMeshes();
     nifMeshCount_ = 0;
+    nifMeshes_.clear();
     total_vertices_ = total_triangles_ = 0;
 
     auto extraction = lu::assets::extractNifGeometry(nif);
@@ -54,12 +55,16 @@ void NifGLWidget::buildMeshData(const lu::assets::NifFile& nif) {
 
     for (auto& em : extraction.meshes) {
         RenderMesh rm;
+        // The game shows one LOD level at a time: show the most detailed one. The others
+        // appear when selected in the tree.
+        rm.visible = em.lod_level == 0 && !em.lod_never_drawn;
         rm.color[0] = 0.6f; rm.color[1] = 0.65f; rm.color[2] = 0.7f; rm.color[3] = 1.0f;
         rm.wireColor[0] = 0.1f; rm.wireColor[1] = 0.1f; rm.wireColor[2] = 0.1f;
         rm.label = "NIF: " + em.name;
         rm.vertices = std::move(em.vertices);
         rm.normals = std::move(em.normals);
         rm.indices = std::move(em.indices);
+        nifMeshes_[em.block_index] = {meshCount(), static_cast<int>(em.lod_level), em.lod_never_drawn};
         addMesh(std::move(rm));
     }
     nifMeshCount_ = meshCount();
@@ -115,7 +120,7 @@ void NifGLWidget::paintGL() {
 
     for (int mi = 0; mi < static_cast<int>(meshes_.size()); ++mi) {
         const auto& mesh = meshes_[mi];
-        if (mesh.vertices.empty() || mesh.indices.empty() || !mesh.visible) continue;
+        if (mesh.vertices.empty() || mesh.indices.empty() || (!mesh.visible && mi != selectedIdx_)) continue;
 
         bool isNif = (mi < nifMeshCount_);
         if (isNif && !showNif) continue;
@@ -162,7 +167,7 @@ void NifGLWidget::paintGL() {
 
         for (int mi = 0; mi < static_cast<int>(meshes_.size()); ++mi) {
             const auto& mesh = meshes_[mi];
-            if (mesh.vertices.empty() || mesh.indices.empty() || !mesh.visible) continue;
+            if (mesh.vertices.empty() || mesh.indices.empty() || (!mesh.visible && mi != selectedIdx_)) continue;
 
             bool isNif = (mi < nifMeshCount_);
             if (isNif && !showNif) continue;

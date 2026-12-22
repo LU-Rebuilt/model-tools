@@ -6,6 +6,7 @@
 #include "gamebryo/nif/nif_reader.h"
 #include "havok/types/hkx_types.h"
 
+#include <map>
 #include <vector>
 
 namespace nif_viewer {
@@ -25,6 +26,18 @@ public:
     uint32_t totalTriangles() const { return total_triangles_; }
     uint32_t blockCount() const { return block_count_; }
 
+    // Where a NIF geometry block ended up: its index for setSelectedIndex, and its LOD level.
+    struct NifMeshInfo {
+        int index = -1;
+        int lod_level = 0;
+        bool never_drawn = false;
+    };
+    // nullptr if no node of the file draws the block.
+    const NifMeshInfo* nifMesh(uint32_t block_index) const {
+        auto it = nifMeshes_.find(block_index);
+        return it == nifMeshes_.end() ? nullptr : &it->second;
+    }
+
     bool showNif = true;
     bool showHkx = true;
 
@@ -42,6 +55,7 @@ private:
 
     int nifMeshCount_ = 0;   // meshes_[0..nifMeshCount_) are NIF
     // meshes_[nifMeshCount_..end) are HKX overlay
+    std::map<uint32_t, NifMeshInfo> nifMeshes_;   // by NifMesh::block_index
 
     uint32_t total_vertices_ = 0;
     uint32_t total_triangles_ = 0;

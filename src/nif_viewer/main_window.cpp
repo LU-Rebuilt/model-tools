@@ -260,7 +260,8 @@ void MainWindow::buildTree() {
             auto* item = new QTreeWidgetItem(meshRoot);
             item->setText(0, QString("Mesh %1").arg(i));
             // Link to render mesh for selection
-            item->setData(0, Qt::UserRole + 1, static_cast<int>(i));
+            const auto* shown = gl_widget_->nifMesh(mesh.block_index);
+            if (shown) item->setData(0, Qt::UserRole + 1, shown->index);
 
             QStringList details;
             details << QString::fromStdString(mesh.block_type);
@@ -268,7 +269,9 @@ void MainWindow::buildTree() {
             details << QString("%1 tris").arg(mesh.triangles.size());
             if (mesh.has_vertex_colors) details << "colors";
             if (mesh.has_tangents) details << "tangents";
-            if (mesh.lod_level >= 0) details << QString("LOD %1").arg(mesh.lod_level);
+            if (shown && shown->never_drawn) details << "LOD never drawn";
+            else if (shown && shown->lod_level > 0) details << QString("LOD %1").arg(shown->lod_level);
+            else if (!shown) details << "not in the scene";
             details << QString("bound r=%1").arg(static_cast<double>(mesh.bound_radius), 0, 'f', 1);
             item->setText(1, details.join(" | "));
         }
