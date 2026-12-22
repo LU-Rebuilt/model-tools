@@ -91,7 +91,7 @@ Description](https://openusd.org) stage, so LU meshes can be opened in
 Blender, Houdini, Maya or `usdview`.
 
 ```
-nif2usd <input.nif> [output.usd|.usda|.usdc] [--y-up]
+nif2usd <input.nif> [output.usd|.usda|.usdc] [--z-up]
 ```
 
 **Exports:**
@@ -101,11 +101,10 @@ nif2usd <input.nif> [output.usd|.usda|.usdc] [--y-up]
 - A `UsdPreviewSurface` material per mesh, driven by the NIF's
   `NiMaterialProperty` colors, with the diffuse texture wired through a
   `UsdUVTexture` (texture paths preserved verbatim as asset references)
-- Stage metadata: Z-up (NIF/Gamebryo convention; `--y-up` bakes a -90° X
-  rotation to USD's Y-up instead), meters, and source provenance
+- Stage metadata: Y-up (as LU's NIF geometry; `--z-up` bakes a +90° X
+  rotation and marks the stage Z-up instead), meters, and source provenance
 - LU-specific data USD has no native slot for (LOD bands, skin bone
-  bindings) as `lu:*` custom attributes, so a future USD→NIF importer can
-  round-trip them
+  bindings) as `lu:*` custom attributes; `usd2nif` does not read them yet
 
 **Output format:** `.usda` (text, default) or `.usdc` (binary crate),
 inferred from the output extension. Output defaults to `<input>.usda`.
@@ -126,12 +125,16 @@ usd2nif <input.usd|.usda|.usdc> [output.nif] [--z-up]
 (positions, normals, `st` UVs, vertex colors); the bound `UsdPreviewSurface`
 becomes a `NiMaterialProperty`, and a connected texture becomes a
 `NiSourceTexture`. A flat root-node scene is emitted (per-mesh transforms baked
-into vertices). `--z-up` rotates a Y-up stage back to NIF's Z-up.
+into vertices). Normals and UVs per face corner, as Blender writes them, split
+the vertices they differ on. Meshes that are invisible on the stage, such as the
+LOD levels not selected, come back with their hidden flag set. A Z-up stage is
+turned to NIF's Y-up; `--z-up` treats the stage as Z-up whatever it says.
 
 Not byte-identical to any original NIF — USD doesn't carry Gamebryo's exact
 block layout — but produces a valid, loadable model. Round-trip verified on the
-client corpus (geometry, material colors and texture paths survive
-NIF → USD → NIF). Skeletons/animation/collision import lands in later phases.
+client corpus: geometry, diffuse and emissive colors, alpha and texture paths
+survive NIF → USD → NIF. Ambient becomes 0.25, glossiness 10, and specular a
+grey. Skeletons/animation/collision import lands in later phases.
 
 ### kf2usd
 

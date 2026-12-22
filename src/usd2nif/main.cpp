@@ -18,9 +18,10 @@ namespace {
 
 void usage(const char* argv0) {
     std::fprintf(stderr,
-        "Usage: %s <input.usd|.usda|.usdc> [output.nif]\n"
+        "Usage: %s <input.usd|.usda|.usdc> [output.nif] [--z-up]\n"
         "  Imports a USD stage into a NIF model.\n"
-        "  Output defaults to <input>.nif. --z-up forces Y-up->Z-up rotation.\n",
+        "  Output defaults to <input>.nif. A Z-up stage is turned to\n"
+        "  the NIF's Y-up; --z-up treats the stage as Z-up whatever it says.\n",
         argv0);
 }
 

@@ -17,7 +17,7 @@ namespace {
 
 void usage(const char* argv0) {
     std::fprintf(stderr,
-        "Usage: %s <input.nif> [output.usd|.usda|.usdc]\n"
+        "Usage: %s <input.nif> [output.usd|.usda|.usdc] [--z-up]\n"
         "  Converts a NIF model to a USD stage.\n"
         "  Output defaults to <input>.usda (text). Use a .usdc extension for\n"
         "  a binary crate. The stage is Y-up (LU geometry is Y-up); --z-up bakes\n"
