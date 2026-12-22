@@ -470,7 +470,8 @@ void MainWindow::onGenerateHkx() {
     rb.shape = std::move(rootShape);
     rb.material.friction = 0.5f;
     rb.material.restitution = 0.4f;
-    rb.material.responseType = 0;
+    rb.material.responseType = 1; // RESPONSE_SIMPLE_CONTACT
+    rb.motion.type = Hkx::MotionType::Fixed;
     rb.mass = 0.0f;
 
     // Build physics hierarchy
