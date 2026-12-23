@@ -70,7 +70,7 @@ void main() {
 }
 )";
 
-// "S30__name": the multishader's tag
+// "S30__name": the multishader's tag, or 0 without one
 int shader_tag(const NifRenderMesh& m) {
     for (const auto& n : m.source_node_chain) {
         size_t i = 1;
@@ -78,7 +78,7 @@ int shader_tag(const NifRenderMesh& m) {
         while (i < n.name.size() && std::isdigit(static_cast<unsigned char>(n.name[i]))) ++i;
         if (i > 1 && i < 5 && n.name.compare(i, 2, "__") == 0) return std::atoi(n.name.c_str() + 1);
     }
-    return 1;
+    return 0;
 }
 
 } // namespace
@@ -213,7 +213,11 @@ void NifGLWidget::buildMeshData(const NifFile& nif) {
         // appear when selected in the tree.
         part.shown = em.lod_level == 0 && !em.lod_never_drawn;
         rm.visible = part.shown;
-        part.lego = shader_tag(em) == 1;
+        // Without a tag the object's row in the database names the shader; nearly always the LEGO one. That one takes no alpha
+        // from the texture, so a part that blends and has no vertex colors is made for a shader that does (the overhead icons).
+        const auto& state = em.material.resolved_state;
+        const int tag = shader_tag(em);
+        part.lego = tag == 1 || (tag == 0 && (em.has_vertex_colors || !state.has_alpha || !(state.alpha_flags & 1)));
         for (const auto& v : em.vertices) {
             part.uv.insert(part.uv.end(), v.uv, v.uv + 2);
             part.uv2.insert(part.uv2.end(), v.uv2, v.uv2 + 2);

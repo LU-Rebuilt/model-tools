@@ -22,7 +22,8 @@ nif_viewer [file.nif | file.kfm] [animation.kf] [--screenshot out.png [seconds]]
 - Animations: what a file does by itself, and `.kf` files. Models from a client's `res` folder get the
   animations of their `.kfm` files in a list. Moving parts, skins on bones, visibility, colors, transparency and moving textures
 - Colors follow the game's default LEGO shader. Its reflections and highlights, and the game's other shaders, are not
-  reproduced: those parts get texture times color
+  reproduced: those parts get texture times color. So do blended parts without vertex colors and without a shader tag
+  in their name, such as the icons over characters' heads
 - HKX collision overlay (semi-transparent orange, togglable)
 - Generate HKX collision shapes from NIF geometry (File > Generate HKX)
 - Save generated HKX files (File > Save HKX)
