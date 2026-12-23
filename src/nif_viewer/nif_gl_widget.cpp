@@ -275,15 +275,16 @@ void NifGLWidget::addParts(const NifFile& nif, int attached) {
             part.uv2.insert(part.uv2.end(), v.uv2, v.uv2 + 2);
             if (em.has_vertex_colors) part.colors.insert(part.colors.end(), v.color, v.color + 4);
         }
-        if (attached >= 0)
-            if (const Attached& a = attached_[static_cast<size_t>(attached)]; a.color && (a.shader == 0 || a.shader == 1 || a.shader == 23 || a.shader == 90)) {
-                // The item shaders multiply the vertex colors with it, the LEGO one takes it instead of them.
-                const bool times = a.shader == 23 || a.shader == 90;
-                const float with[4] = {a.color->redF(), a.color->greenF(), a.color->blueF(), 1.0f};
-                if (part.colors.empty()) part.colors.assign(em.vertices.size() * 4, 1.0f);
-                for (size_t i = 0; i < part.colors.size(); ++i)
-                    if (times || i % 4 != 3) part.colors[i] = (times ? part.colors[i] : 1.0f) * with[i % 4];
-            }
+        const int shader = attached < 0 ? shader_id_ : attached_[static_cast<size_t>(attached)].shader;
+        const auto& color = attached < 0 ? own_color_ : attached_[static_cast<size_t>(attached)].color;
+        if (color && ((shader == 0 && attached >= 0) || shader == 1 || shader == 23 || shader == 90)) {
+            // The item shaders multiply the vertex colors with it, the LEGO one takes it instead of them.
+            const bool times = shader == 23 || shader == 90;
+            const float with[4] = {color->redF(), color->greenF(), color->blueF(), 1.0f};
+            if (part.colors.empty()) part.colors.assign(em.vertices.size() * 4, 1.0f);
+            for (size_t k = 0; k < part.colors.size(); ++k)
+                if (times || k % 4 != 3) part.colors[k] = (times ? part.colors[k] : 1.0f) * with[k % 4];
+        }
         const auto& source = em.material.resolved_state.sources.texturing;
         if (source.present)
             for (const auto& t : nif.texturing_properties) {

@@ -36,8 +36,11 @@ public:
     bool loadNif(const std::vector<uint8_t>& data, const QString& path = {});
 
     // For loadNif: the object's shader in the database (mapShaders.id), for parts that do not name
-    // their own. 0: not known.
-    void setShader(int id) { shader_id_ = id; }
+    // their own. 0: not known. color: of an item, shown by the shaders that do so in the game.
+    void setShader(int id, std::optional<QColor> color = {}) {
+        shader_id_ = id;
+        own_color_ = color;
+    }
 
     // Another model on one of this model's nodes, which it then follows: a hat, a sword.
     // offset: from its own space to the node's, column by column. shader: as for setShader.
@@ -138,6 +141,7 @@ private:
     lu::assets::NifTextureFinder finder_;
     QString path_;
     int shader_id_ = 0;
+    std::optional<QColor> own_color_;
     QStringList missing_;
     QTimer clock_;
     QElapsedTimer since_;
