@@ -48,6 +48,8 @@ uniform vec4 diffuse;      // and alpha
 uniform vec3 emissive;
 uniform int test;          // the alpha test: 0 always, 1 <, 2 =, 3 <=, 4 >, 5 !=, 6 >=, 7 never
 uniform float threshold;
+uniform float glowing;     // the emissive shaders: how bright the glow is, 0 for other shaders. The vertex alpha says where
+uniform bool solid;        // the vertex alpha does not make it see-through
 bool passes(float a) {
     if (test == 1) return a < threshold;
     if (test == 2) return abs(a - threshold) < 0.002;
@@ -66,6 +68,17 @@ void main() {
         else color = vec4(t.rgb, diffuse.a);
     }
     vec3 glow = emissive;
+    float glows = 0.0;
+    if (solid && hasColors) color.a = diffuse.a;
+    if (glowing > 0.0) {
+        glows = clamp((hasColors ? vertexColor.a : 1.0) * emissive.r, 0.0, 1.0);
+        glow = vec3(0.0);
+        color.a = 1.0;
+        if (hasBase) {
+            vec4 t = texture2D(base, baseUv);
+            color = vec4(t.rgb * (hasColors ? vertexColor.rgb : vec3(1.0)), t.a);
+        }
+    }
     if (hasDark && darkling != 0) {
         float a = hasColors ? vertexColor.a : 1.0, much = a;
         if (darkling == 1) {
@@ -78,7 +91,8 @@ void main() {
     }
     if (!passes(color.a)) discard;
     float l = length(n) > 0.0 ? abs(dot(normalize(n), normalize(vec3(0.4, 1.0, 0.6)))) : 1.0;
-    gl_FragColor = vec4(min(color.rgb * (0.5 + 0.55 * l) + glow * color.rgb, 1.0), color.a);
+    vec3 lit = color.rgb * (0.5 + 0.55 * l) + glow * color.rgb;
+    gl_FragColor = vec4(min(mix(lit, color.rgb * glowing, glows), 1.0), color.a);
 }
 )";
 
@@ -253,6 +267,8 @@ void NifGLWidget::addParts(const NifFile& nif, int attached) {
         int tag = shader_tag(em);
         if (tag == 0 && attached < 0) tag = shader_id_;
         part.lego = tag ? lays_over(tag) : em.has_vertex_colors || !state.has_alpha || !(state.alpha_flags & 1);
+        part.glowing = tag == 46 ? 1.0f : tag == 19 ? 10.0f : 0.0f;
+        part.solid = tag == 40;
         part.darkling = tag == 65 || tag == 66 || tag == 92 || tag == 93 ? 1 : tag == 67 || tag == 94 ? 2 : 0;
         for (const auto& v : em.vertices) {
             part.uv.insert(part.uv.end(), v.uv, v.uv + 2);
@@ -308,6 +324,7 @@ void NifGLWidget::paint(const QImage& picture) {
         if (p.attached < 0) {
             p.base.picture = at;
             p.darkling = 0;
+            p.glowing = 0;
             p.lego = false;  // texture times color: the shades are in the vertex colors
         }
     update();
@@ -446,6 +463,8 @@ void NifGLWidget::drawPart(int index) {
     s.setUniformValue("darkSecond", part.dark.second_uv);
     s.setUniformValue("lego", part.lego);
     s.setUniformValue("darkling", part.darkling);
+    s.setUniformValue("glowing", part.glowing);
+    s.setUniformValue("solid", part.solid);
     s.setUniformValue("hasColors", !part.colors.empty());
     s.setUniformValue("diffuse", part.diffuse[0], part.diffuse[1], part.diffuse[2], part.diffuse[3]);
     s.setUniformValue("emissive", part.emissive[0], part.emissive[1], part.emissive[2]);

@@ -101,6 +101,8 @@ private:
         lu::assets::NifRenderMesh local;   // in its own space; its vertices are not needed for drawing
         std::vector<float> uv, uv2, colors;
         bool lego = true;                  // see the top of this file
+        float glowing = 0;                 // likewise: the emissive shaders
+        bool solid = false;
         int darkling = 0;                  // the maelstrom pattern: see the pixel shader
         Layer base, dark;
         std::array<float, 4> diffuse{};    // and alpha
