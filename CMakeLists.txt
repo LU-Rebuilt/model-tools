@@ -43,6 +43,7 @@ add_executable(nif_viewer
     src/nif_viewer/main.cpp
     src/nif_viewer/main_window.cpp src/nif_viewer/main_window.h
     src/nif_viewer/nif_gl_widget.cpp src/nif_viewer/nif_gl_widget.h
+    src/nif_viewer/model_animations.cpp src/nif_viewer/model_animations.h
 )
 target_link_libraries(nif_viewer PRIVATE gl_viewport lu_assets qt_common Qt6::OpenGL)
 target_include_directories(nif_viewer PRIVATE src/nif_viewer)

@@ -18,7 +18,7 @@ nif_viewer [file.nif | file.kfm] [animation.kf] [--screenshot out.png [seconds]]
 
 **Features:**
 - Textures (files beside the model or elsewhere in the client's `res`, and pictures inside the NIF), vertex colors,
-  material colors, transparency, texture transforms and light maps
+  material colors, transparency, texture transforms and the maelstrom pattern
 - Animations: what a file does by itself, and `.kf` files. Models from a client's `res` folder get the
   animations of their `.kfm` files in a list. Moving parts, skins on bones, visibility, colors, transparency and moving textures
 - Colors follow the game's default LEGO shader. Its reflections and highlights, and the game's other shaders, are not

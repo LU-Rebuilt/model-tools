@@ -9,6 +9,7 @@
 #include <QOpenGLFunctions>
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace nif_viewer {
 
@@ -42,6 +43,7 @@ varying vec2 baseUv, darkUv;
 varying vec4 vertexColor;
 uniform sampler2D base, dark;
 uniform bool hasBase, hasDark, hasColors, lego;
+uniform int darkling;      // the maelstrom pattern: 0 none, 1 where the vertex alpha is near emissive.r, 2 by the vertex alpha
 uniform vec4 diffuse;      // and alpha
 uniform vec3 emissive;
 uniform int test;          // the alpha test: 0 always, 1 <, 2 =, 3 <=, 4 >, 5 !=, 6 >=, 7 never
@@ -63,10 +65,20 @@ void main() {
         else if (hasColors) color.rgb = mix(color.rgb, t.rgb, t.a);
         else color = vec4(t.rgb, diffuse.a);
     }
-    if (hasDark) color.rgb *= texture2D(dark, darkUv).rgb;
+    vec3 glow = emissive;
+    if (hasDark && darkling != 0) {
+        float a = hasColors ? vertexColor.a : 1.0, much = a;
+        if (darkling == 1) {
+            float d = abs(emissive.r - a);
+            much = 1.0 - clamp((min(d, 1.0 - d) - emissive.g * 0.5) * emissive.b * 100.0, 0.0, 1.0);
+            glow = vec3(0.0);  // here it only holds those numbers
+        }
+        vec4 over = texture2D(dark, darkUv);
+        color = vec4(mix(color.rgb, over.rgb, over.a * much), 1.0);
+    }
     if (!passes(color.a)) discard;
     float l = length(n) > 0.0 ? abs(dot(normalize(n), normalize(vec3(0.4, 1.0, 0.6)))) : 1.0;
-    gl_FragColor = vec4(min(color.rgb * (0.5 + 0.55 * l) + emissive * color.rgb, 1.0), color.a);
+    gl_FragColor = vec4(min(color.rgb * (0.5 + 0.55 * l) + glow * color.rgb, 1.0), color.a);
 }
 )";
 
@@ -81,6 +93,12 @@ int shader_tag(const NifRenderMesh& m) {
     return 0;
 }
 
+// mapShaders.id of those that lay the texture over the vertex color by its alpha, as the LEGO one
+bool lays_over(int shader) {
+    for (int s : {1, 6, 9, 11, 19, 21, 23, 38, 39, 40, 41, 43, 45, 46, 63, 65, 66, 78, 82, 92, 93, 101}) if (s == shader) return true;
+    return false;
+}
+
 } // namespace
 
 NifGLWidget::NifGLWidget(QWidget* parent) : BaseGLViewport(parent) {
@@ -90,8 +108,14 @@ NifGLWidget::NifGLWidget(QWidget* parent) : BaseGLViewport(parent) {
 }
 
 NifGLWidget::~NifGLWidget() {
+    if (context()) disconnect(context(), nullptr, this, nullptr);  // the base class ends it, when this is gone
+    releaseGL();
+}
+
+void NifGLWidget::releaseGL() {
+    if (!isValid()) return;
     makeCurrent();
-    textures_.clear();
+    for (auto& t : textures_) t.reset();
     shader_.reset();
     doneCurrent();
 }
@@ -109,6 +133,9 @@ void NifGLWidget::onInitGL() {
     glLightfv(GL_LIGHT0, GL_AMBIENT, light_amb);
     glLightfv(GL_LIGHT0, GL_DIFFUSE, light_dif);
 
+    // Textures must go before their context does. A widget that comes into another window gets a new
+    // one, and makes them again when it draws.
+    connect(context(), &QOpenGLContext::aboutToBeDestroyed, this, &NifGLWidget::releaseGL, Qt::DirectConnection);
     shader_ = std::make_unique<QOpenGLShaderProgram>();
     if (!shader_->addShaderFromSourceCode(QOpenGLShader::Vertex, kVertexShader) ||
         !shader_->addShaderFromSourceCode(QOpenGLShader::Fragment, kPixelShader) || !shader_->link())
@@ -184,8 +211,8 @@ void NifGLWidget::buildMeshData(const NifFile& nif) {
     nifMeshCount_ = 0;
     nifMeshes_.clear();
     parts_.clear();
+    attached_.clear();
     pictures_.clear();
-    picture_of_.clear();
     missing_.clear();
     if (isValid()) makeCurrent();
     textures_.clear();
@@ -194,9 +221,15 @@ void NifGLWidget::buildMeshData(const NifFile& nif) {
     setPlaying(false);
     player_.emplace(nif);
 
+    total_vertices_ = total_triangles_ = 0;
+    addParts(nif, -1);
+}
+
+void NifGLWidget::addParts(const NifFile& nif, int attached) {
+    picture_of_.clear();  // by the blocks of one file
     auto extraction = extractNifRenderGeometry(nif_without_transforms(nif));
-    total_vertices_ = extraction.total_vertices;
-    total_triangles_ = extraction.total_triangles;
+    total_vertices_ += extraction.total_vertices;
+    total_triangles_ += extraction.total_triangles;
 
     for (auto& em : extraction.meshes) {
         RenderMesh rm;
@@ -206,9 +239,10 @@ void NifGLWidget::buildMeshData(const NifFile& nif) {
         rm.vertices.resize(em.vertices.size() * 3);
         rm.normals.resize(em.vertices.size() * 3);
         rm.indices = em.indices;
-        nifMeshes_[em.source_mesh_block] = {meshCount(), static_cast<int>(em.lod_level), em.lod_never_drawn};
+        if (attached < 0) nifMeshes_[em.source_mesh_block] = {meshCount(), static_cast<int>(em.lod_level), em.lod_never_drawn};
 
         Part part;
+        part.attached = attached;
         // The game shows one LOD level at a time: show the most detailed one. The others
         // appear when selected in the tree.
         part.shown = em.lod_level == 0 && !em.lod_never_drawn;
@@ -216,8 +250,10 @@ void NifGLWidget::buildMeshData(const NifFile& nif) {
         // Without a tag the object's row in the database names the shader; nearly always the LEGO one. That one takes no alpha
         // from the texture, so a part that blends and has no vertex colors is made for a shader that does (the overhead icons).
         const auto& state = em.material.resolved_state;
-        const int tag = shader_tag(em);
-        part.lego = tag == 1 || (tag == 0 && (em.has_vertex_colors || !state.has_alpha || !(state.alpha_flags & 1)));
+        int tag = shader_tag(em);
+        if (tag == 0 && attached < 0) tag = shader_id_;
+        part.lego = tag ? lays_over(tag) : em.has_vertex_colors || !state.has_alpha || !(state.alpha_flags & 1);
+        part.darkling = tag == 65 || tag == 66 || tag == 92 || tag == 93 ? 1 : tag == 67 || tag == 94 ? 2 : 0;
         for (const auto& v : em.vertices) {
             part.uv.insert(part.uv.end(), v.uv, v.uv + 2);
             part.uv2.insert(part.uv2.end(), v.uv2, v.uv2 + 2);
@@ -229,7 +265,13 @@ void NifGLWidget::buildMeshData(const NifFile& nif) {
                 if (t.block_index != source.property_block) continue;
                 const NifObject* o = t.block_index < nif.objects.size() ? &nif.objects[t.block_index] : nullptr;
                 part.base = layer(nif, t.base_texture_source_ref, t.base_texture_clamp_mode, t.base_texture_transform, 0, o ? o->find("Base Texture") : nullptr);
+                // The maelstrom pattern, or for other shaders where the part shines, which is not drawn here
                 part.dark = layer(nif, t.dark_texture_source_ref, t.dark_texture_clamp_mode, t.dark_texture_transform, 1, o ? o->find("Dark Texture") : nullptr);
+                if (tag == 0 && part.dark.picture >= 0) {  // not known which: by the picture's name
+                    QString name;
+                    for (const auto& x : nif.textures) if (static_cast<int32_t>(x.block_index) == t.dark_texture_source_ref) name = QString::fromStdString(x.filename).toLower();
+                    if (!name.contains("spec") && !name.contains("_ks") && !name.contains("gloss") && !name.contains("reveal")) part.darkling = 1;
+                }
             }
         part.local = std::move(em);
         parts_.push_back(std::move(part));
@@ -237,6 +279,38 @@ void NifGLWidget::buildMeshData(const NifFile& nif) {
     }
     nifMeshCount_ = meshCount();
     textures_.resize(pictures_.size());
+}
+
+bool NifGLWidget::attach(const std::vector<uint8_t>& data, const QString& path, const std::string& node, const std::array<float, 16>& offset,
+                         std::optional<QColor> color) {
+    if (!player_ || meshCount() != nifMeshCount_) return false;  // before any collision overlay
+    const auto at = std::find_if(nif_.nodes.begin(), nif_.nodes.end(), [&](const NifNode& n) { return n.name == node; });
+    if (at == nif_.nodes.end()) return false;
+    try {
+        NifFile nif = nif_parse(std::span<const uint8_t>(data.data(), data.size()));
+        NifScenePlayer player(nif);
+        attached_.push_back({std::move(nif), std::move(player), at->block_index, offset, color});
+    } catch (const std::exception&) {
+        return false;
+    }
+    const QString own = std::exchange(path_, path);  // its textures are found from there
+    addParts(attached_.back().nif, static_cast<int>(attached_.size()) - 1);
+    path_ = own;
+    setTime(time_);
+    return true;
+}
+
+void NifGLWidget::paint(const QImage& picture) {
+    const int at = static_cast<int>(pictures_.size());
+    pictures_.push_back(picture.convertToFormat(QImage::Format_RGBA8888));
+    textures_.resize(pictures_.size());
+    for (Part& p : parts_)
+        if (p.attached < 0) {
+            p.base.picture = at;
+            p.darkling = 0;
+            p.lego = false;  // texture times color: the shades are in the vertex colors
+        }
+    update();
 }
 
 void NifGLWidget::setPlaying(bool on) {
@@ -251,16 +325,35 @@ void NifGLWidget::setPlaying(bool on) {
 void NifGLWidget::setTime(float seconds) {
     time_ = seconds;
     if (!player_) return;
-    const NifPose pose = player_->at(seconds);
+    const NifPose own = player_->at(seconds);
+    // What is attached: its own pose, then the place of the node it is on
+    auto times = [](const std::array<float, 16>& a, const std::array<float, 16>& b) {
+        std::array<float, 16> out{};
+        for (size_t c = 0; c < 4; ++c)
+            for (size_t r = 0; r < 4; ++r)
+                for (size_t k = 0; k < 4; ++k) out[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k];
+        return out;
+    };
+    std::vector<NifPose> poses;
+    for (const Attached& a : attached_) {
+        NifPose p = a.player.at(seconds);
+        const auto node = own.nodes.find(a.node);
+        const auto place = node == own.nodes.end() ? a.offset : times(node->second, a.offset);
+        for (auto& [block, m] : p.nodes) m = times(place, m);
+        for (auto& [block, g] : p.geometry) g.world = times(place, g.world);
+        poses.push_back(std::move(p));
+    }
     for (size_t i = 0; i < parts_.size() && i < meshes_.size(); ++i) {
         Part& part = parts_[i];
+        const Attached* attached = part.attached < 0 ? nullptr : &attached_[static_cast<size_t>(part.attached)];
+        const NifPose& pose = attached ? poses[static_cast<size_t>(part.attached)] : own;
         const NifRenderMesh& local = part.local;
         RenderMesh& mesh = meshes_[i];
         const auto found = pose.geometry.find(local.source_node_block);
         if (found == pose.geometry.end()) continue;
         const NifGeometryState& s = found->second;
         mesh.visible = part.shown && s.visible;
-        if (!nif_skin(nif_, local, pose, mesh.vertices, mesh.normals)) {
+        if (!nif_skin(attached ? attached->nif : nif_, local, pose, mesh.vertices, mesh.normals)) {
             const auto& w = s.world;
             for (size_t v = 0; v < local.vertices.size(); ++v) {
                 const auto& from = local.vertices[v];
@@ -277,6 +370,8 @@ void NifGLWidget::setTime(float seconds) {
             part.diffuse = {1, 1, 1, 1};
             part.emissive = {};
         }
+        if (attached && attached->color)
+            part.diffuse = {attached->color->redF(), attached->color->greenF(), attached->color->blueF(), part.diffuse[3]};
         for (Layer* l : {&part.base, &part.dark}) {
             const NifGeometryState::Texture* moved = nullptr;
             for (const auto& t : s.textures) if (!t.shader_map && t.slot == l->slot) moved = &t;
@@ -350,6 +445,7 @@ void NifGLWidget::drawPart(int index) {
     s.setUniformValue("baseSecond", part.base.second_uv);
     s.setUniformValue("darkSecond", part.dark.second_uv);
     s.setUniformValue("lego", part.lego);
+    s.setUniformValue("darkling", part.darkling);
     s.setUniformValue("hasColors", !part.colors.empty());
     s.setUniformValue("diffuse", part.diffuse[0], part.diffuse[1], part.diffuse[2], part.diffuse[3]);
     s.setUniformValue("emissive", part.emissive[0], part.emissive[1], part.emissive[2]);

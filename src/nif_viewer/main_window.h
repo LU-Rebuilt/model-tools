@@ -1,5 +1,6 @@
 #pragma once
 
+#include "model_animations.h"
 #include "nif_gl_widget.h"
 
 #include <QMainWindow>
@@ -33,12 +34,9 @@ private slots:
 
 private:
     void buildTree();
-    struct Animation { QString name, file; size_t sequence = 0; };
+    using Animation = nif_viewer::ModelAnimation;
     void fillAnimations(std::vector<Animation> list, const QString& chosen = {});
     void playAnimation(int row);
-    // The animations of the .kfm files in the client that are for this model
-    std::vector<Animation> animationsFor(const QString& model);
-    static std::vector<Animation> animationsIn(const QString& kfm, QString* model = nullptr);
 
     nif_viewer::NifGLWidget* gl_widget_ = nullptr;
     QLabel* status_label_ = nullptr;
@@ -49,7 +47,7 @@ private:
     QSlider* time_ = nullptr;           // milliseconds of one round
     QLabel* anim_label_ = nullptr;
     std::vector<Animation> animations_;
-    std::map<QString, QStringList> kfms_;  // of each res folder: its .kfm files
+    nif_viewer::AnimationFinder finder_;
     lu::assets::NifFile currentNif_;
     QString currentFilePath_;
     bool hasNif_ = false;

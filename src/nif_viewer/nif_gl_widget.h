@@ -4,7 +4,7 @@
 //
 // Colors follow the client's default LEGO shader: vertex colors replace the material's color, and a texture
 // lies over it by its alpha, or alone when there are no vertex colors. Parts tagged for another shader
-// ("S30__name") get texture times color. Light is one plain light, without reflections and highlights.
+// ("S30__name") get texture times color, or the maelstrom pattern. Light is one plain light, without reflections and highlights.
 
 #include "gl_viewport_widget.h"
 #include "gamebryo/nif/nif_reader.h"
@@ -12,6 +12,7 @@
 #include "gamebryo/nif/nif_texture.h"
 #include "havok/types/hkx_types.h"
 
+#include <QColor>
 #include <QElapsedTimer>
 #include <QImage>
 #include <QOpenGLShaderProgram>
@@ -33,6 +34,18 @@ public:
 
     // path: where the file is, to find its textures
     bool loadNif(const std::vector<uint8_t>& data, const QString& path = {});
+
+    // For loadNif: the object's shader in the database (mapShaders.id), for parts that do not name
+    // their own. 0: not known.
+    void setShader(int id) { shader_id_ = id; }
+
+    // Another model on one of this model's nodes, which it then follows: a hat, a sword.
+    // offset: from its own space to the node's, column by column. color: instead of its materials'.
+    // False if there is no such node, or it cannot be read.
+    bool attach(const std::vector<uint8_t>& data, const QString& path, const std::string& node, const std::array<float, 16>& offset,
+                std::optional<QColor> color = {});
+    // This picture as the base texture of the model itself, not of what is attached.
+    void paint(const QImage& picture);
 
     // Load HKX collision data as overlay meshes
     void loadHkxOverlay(const Hkx::ParseResult& hkxResult);
@@ -88,18 +101,30 @@ private:
         lu::assets::NifRenderMesh local;   // in its own space; its vertices are not needed for drawing
         std::vector<float> uv, uv2, colors;
         bool lego = true;                  // see the top of this file
+        int darkling = 0;                  // the maelstrom pattern: see the pixel shader
         Layer base, dark;
         std::array<float, 4> diffuse{};    // and alpha
         std::array<float, 3> emissive{};
+        int attached = -1;                 // in attached_; -1: of the model itself
         bool shown = true;                 // the level of detail and the part's own flags allow it
     };
+    struct Attached {
+        lu::assets::NifFile nif;
+        lu::assets::NifScenePlayer player;
+        uint32_t node;                     // of the model itself
+        std::array<float, 16> offset;
+        std::optional<QColor> color;
+    };
+    void releaseGL();
     void buildMeshData(const lu::assets::NifFile& nif);
+    void addParts(const lu::assets::NifFile& nif, int attached);
     Layer layer(const lu::assets::NifFile& nif, int32_t source, uint8_t clamp, const lu::assets::NifTextureTransform& transform, uint32_t slot,
                 const lu::assets::NifValue* description);
     void drawPart(int mesh);
     QOpenGLTexture* texture(int picture);
 
     lu::assets::NifFile nif_;
+    std::vector<Attached> attached_;
     std::vector<Part> parts_;              // as meshes_[0..nifMeshCount_)
     std::optional<lu::assets::NifScenePlayer> player_;
     std::vector<QImage> pictures_;
@@ -108,6 +133,7 @@ private:
     std::unique_ptr<QOpenGLShaderProgram> shader_;
     lu::assets::NifTextureFinder finder_;
     QString path_;
+    int shader_id_ = 0;
     QStringList missing_;
     QTimer clock_;
     QElapsedTimer since_;
