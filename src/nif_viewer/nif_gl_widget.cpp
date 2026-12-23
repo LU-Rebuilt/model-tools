@@ -109,7 +109,7 @@ int shader_tag(const NifRenderMesh& m) {
 
 // mapShaders.id of those that lay the texture over the vertex color by its alpha, as the LEGO one
 bool lays_over(int shader) {
-    for (int s : {1, 6, 9, 11, 19, 21, 23, 38, 39, 40, 41, 43, 45, 46, 63, 65, 66, 78, 82, 92, 93, 101}) if (s == shader) return true;
+    for (int s : {1, 6, 9, 11, 19, 21, 38, 39, 40, 43, 45, 46, 63, 65, 66, 78, 82, 92, 93, 101}) if (s == shader) return true;
     return false;
 }
 
@@ -265,7 +265,7 @@ void NifGLWidget::addParts(const NifFile& nif, int attached) {
         // from the texture, so a part that blends and has no vertex colors is made for a shader that does (the overhead icons).
         const auto& state = em.material.resolved_state;
         int tag = shader_tag(em);
-        if (tag == 0 && attached < 0) tag = shader_id_;
+        if (tag == 0) tag = attached < 0 ? shader_id_ : attached_[static_cast<size_t>(attached)].shader;
         part.lego = tag ? lays_over(tag) : em.has_vertex_colors || !state.has_alpha || !(state.alpha_flags & 1);
         part.glowing = tag == 46 ? 1.0f : tag == 19 ? 10.0f : 0.0f;
         part.solid = tag == 40;
@@ -275,6 +275,15 @@ void NifGLWidget::addParts(const NifFile& nif, int attached) {
             part.uv2.insert(part.uv2.end(), v.uv2, v.uv2 + 2);
             if (em.has_vertex_colors) part.colors.insert(part.colors.end(), v.color, v.color + 4);
         }
+        if (attached >= 0)
+            if (const Attached& a = attached_[static_cast<size_t>(attached)]; a.color && (a.shader == 0 || a.shader == 1 || a.shader == 23 || a.shader == 90)) {
+                // The item shaders multiply the vertex colors with it, the LEGO one takes it instead of them.
+                const bool times = a.shader == 23 || a.shader == 90;
+                const float with[4] = {a.color->redF(), a.color->greenF(), a.color->blueF(), 1.0f};
+                if (part.colors.empty()) part.colors.assign(em.vertices.size() * 4, 1.0f);
+                for (size_t i = 0; i < part.colors.size(); ++i)
+                    if (times || i % 4 != 3) part.colors[i] = (times ? part.colors[i] : 1.0f) * with[i % 4];
+            }
         const auto& source = em.material.resolved_state.sources.texturing;
         if (source.present)
             for (const auto& t : nif.texturing_properties) {
@@ -298,14 +307,14 @@ void NifGLWidget::addParts(const NifFile& nif, int attached) {
 }
 
 bool NifGLWidget::attach(const std::vector<uint8_t>& data, const QString& path, const std::string& node, const std::array<float, 16>& offset,
-                         std::optional<QColor> color) {
+                         std::optional<QColor> color, int shader) {
     if (!player_ || meshCount() != nifMeshCount_) return false;  // before any collision overlay
     const auto at = std::find_if(nif_.nodes.begin(), nif_.nodes.end(), [&](const NifNode& n) { return n.name == node; });
     if (at == nif_.nodes.end()) return false;
     try {
         NifFile nif = nif_parse(std::span<const uint8_t>(data.data(), data.size()));
         NifScenePlayer player(nif);
-        attached_.push_back({std::move(nif), std::move(player), at->block_index, offset, color});
+        attached_.push_back({std::move(nif), std::move(player), at->block_index, offset, color, shader});
     } catch (const std::exception&) {
         return false;
     }
@@ -387,8 +396,6 @@ void NifGLWidget::setTime(float seconds) {
             part.diffuse = {1, 1, 1, 1};
             part.emissive = {};
         }
-        if (attached && attached->color)
-            part.diffuse = {attached->color->redF(), attached->color->greenF(), attached->color->blueF(), part.diffuse[3]};
         for (Layer* l : {&part.base, &part.dark}) {
             const NifGeometryState::Texture* moved = nullptr;
             for (const auto& t : s.textures) if (!t.shader_map && t.slot == l->slot) moved = &t;

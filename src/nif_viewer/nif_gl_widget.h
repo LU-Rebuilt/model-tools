@@ -40,10 +40,11 @@ public:
     void setShader(int id) { shader_id_ = id; }
 
     // Another model on one of this model's nodes, which it then follows: a hat, a sword.
-    // offset: from its own space to the node's, column by column. color: instead of its materials'.
+    // offset: from its own space to the node's, column by column. shader: as for setShader.
+    // color: of the item. As in the game, only the LEGO and the item shaders show it; so does 0.
     // False if there is no such node, or it cannot be read.
     bool attach(const std::vector<uint8_t>& data, const QString& path, const std::string& node, const std::array<float, 16>& offset,
-                std::optional<QColor> color = {});
+                std::optional<QColor> color = {}, int shader = 0);
     // This picture as the base texture of the model itself, not of what is attached.
     void paint(const QImage& picture);
 
@@ -116,6 +117,7 @@ private:
         uint32_t node;                     // of the model itself
         std::array<float, 16> offset;
         std::optional<QColor> color;
+        int shader = 0;
     };
     void releaseGL();
     void buildMeshData(const lu::assets::NifFile& nif);
