@@ -13,20 +13,28 @@ Part of the [LU-Rebuilt](https://github.com/LU-Rebuilt) project.
 3D viewer for Gamebryo NIF mesh files.
 
 ```
-nif_viewer [file.nif]
+nif_viewer [file.nif | file.kfm] [animation.kf] [--screenshot out.png [seconds]]
 ```
 
 **Features:**
-- Lit OpenGL rendering with per-mesh coloring
+- Textures (files beside the model or elsewhere in the client's `res`, and pictures inside the NIF), vertex colors,
+  material colors, transparency, texture transforms and light maps
+- Animations: what a file does by itself, and `.kf` files. Models from a client's `res` folder get the
+  animations of their `.kfm` files in a list. Moving parts, skins on bones, visibility, colors, transparency and moving textures
+- Colors follow the game's default LEGO shader. Its reflections and highlights, and the game's other shaders, are not
+  reproduced: those parts get texture times color
 - HKX collision overlay (semi-transparent orange, togglable)
 - Generate HKX collision shapes from NIF geometry (File > Generate HKX)
 - Save generated HKX files (File > Save HKX)
 - NIF structure tree (blocks, meshes, nodes, materials, textures, animations)
 - Click-to-select mesh highlighting with tree sync
 - Wireframe toggle
+- `--screenshot` saves the picture at that time and ends
 
 **Keyboard shortcuts:**
 - `Ctrl+O` — Open file
+- `Ctrl+Shift+O` — Open an animation for the model
+- `Space` — Play or stop
 - `Ctrl+G` — Generate HKX from loaded NIF
 - `Ctrl+Shift+S` — Save HKX
 - `Esc` — Deselect

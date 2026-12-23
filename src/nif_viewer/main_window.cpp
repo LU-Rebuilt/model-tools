@@ -1,7 +1,10 @@
 #include "main_window.h"
 
+#include "gamebryo/kfm/kfm_reader.h"
 #include "havok/converters/nif_to_hkx.h"
 
+#include <QDir>
+#include <QDirIterator>
 #include <QMenuBar>
 #include <QDockWidget>
 #include <QStatusBar>
@@ -11,6 +14,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QSettings>
+#include <algorithm>
 #include <functional>
 
 MainWindow::MainWindow(QWidget* parent)
@@ -28,6 +32,13 @@ MainWindow::MainWindow(QWidget* parent)
     auto* open_action = file_menu->addAction("&Open...");
     open_action->setShortcut(QKeySequence::Open);
     connect(open_action, &QAction::triggered, this, &MainWindow::onFileOpen);
+
+    file_menu->addAction("Open &Animation...", QKeySequence("Ctrl+Shift+O"), this, [this] {
+        if (!hasNif_) return;
+        const QString path = qt_common::FileBrowserDialog::getOpenFileName(this, "Open an animation for this model",
+            QFileInfo(currentFilePath_).absolutePath(), "Animations (*.kf)");
+        if (!path.isEmpty()) openAnimation(path);
+    });
 
     file_menu->addSeparator();
 
@@ -60,9 +71,15 @@ MainWindow::MainWindow(QWidget* parent)
 
     view_menu->addSeparator();
 
+    auto* showColorsAct = view_menu->addAction("Show &Textures and Colors");
+    showColorsAct->setCheckable(true);
+    showColorsAct->setChecked(true);
+    connect(showColorsAct, &QAction::toggled, [this](bool c) {
+        gl_widget_->showColors = c; gl_widget_->update(); });
+
     auto* showWireAct = view_menu->addAction("Show &Wireframe");
     showWireAct->setCheckable(true);
-    showWireAct->setChecked(true);
+    showWireAct->setChecked(false);
     connect(showWireAct, &QAction::toggled, [this](bool c) {
         gl_widget_->showWireframe = c; gl_widget_->update(); });
 
@@ -78,6 +95,36 @@ MainWindow::MainWindow(QWidget* parent)
 
     connect(tree_, &QTreeWidget::currentItemChanged, this, [this]() { onTreeItemSelected(); });
 
+    // Animations
+    anim_bar_ = new QToolBar("Animation");
+    anim_bar_->setObjectName("Animation");
+    play_ = new QPushButton("Play");
+    play_->setCheckable(true);
+    play_->setShortcut(Qt::Key_Space);
+    sequences_ = new QComboBox;
+    sequences_->setMinimumWidth(220);
+    time_ = new QSlider(Qt::Horizontal);
+    anim_label_ = new QLabel;
+    anim_bar_->addWidget(sequences_);
+    anim_bar_->addWidget(play_);
+    anim_bar_->addWidget(time_);
+    anim_bar_->addWidget(anim_label_);
+    addToolBar(Qt::BottomToolBarArea, anim_bar_);
+    anim_bar_->hide();
+    connect(sequences_, &QComboBox::activated, this, &MainWindow::playAnimation);
+    connect(play_, &QPushButton::toggled, this, [this](bool on) {
+        play_->setText(on ? "Stop" : "Play");
+        gl_widget_->setPlaying(on);
+    });
+    connect(time_, &QSlider::sliderMoved, this, [this](int ms) {
+        play_->setChecked(false);
+        gl_widget_->setTime(static_cast<float>(ms) / 1000.0f);
+    });
+    connect(gl_widget_, &nif_viewer::NifGLWidget::timeChanged, this, [this](float seconds) {
+        const int round = time_->maximum();
+        if (!time_->isSliderDown()) time_->setValue(round > 0 ? static_cast<int>(seconds * 1000.0f) % round : 0);
+    });
+
     // Status bar
     status_label_ = new QLabel("No file loaded");
     statusBar()->addPermanentWidget(status_label_);
@@ -86,8 +133,146 @@ MainWindow::MainWindow(QWidget* parent)
             this, &MainWindow::onFileLoaded);
 }
 
+// A path as a file writes it, whatever its slashes and case
+static QString foundFile(const QString& folder, QString path) {
+    QString at = folder;
+    for (const QString& part : path.replace('\\', '/').split('/', Qt::SkipEmptyParts)) {
+        if (part == ".") continue;
+        if (part == "..") {
+            at = QFileInfo(at).absolutePath();
+            continue;
+        }
+        QString next = QDir(at).filePath(part);
+        if (!QFileInfo::exists(next)) {
+            next.clear();
+            for (const QString& e : QDir(at).entryList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot))
+                if (e.compare(part, Qt::CaseInsensitive) == 0) next = QDir(at).filePath(e);
+        }
+        if (next.isEmpty()) return {};
+        at = next;
+    }
+    return at;
+}
+
+static std::vector<uint8_t> bytesOf(const QString& path) {
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    const QByteArray b = f.readAll();
+    return {b.begin(), b.end()};
+}
+
+std::vector<MainWindow::Animation> MainWindow::animationsIn(const QString& kfm, QString* model) {
+    std::vector<Animation> list;
+    const auto file = lu::assets::kfm_parse(bytesOf(kfm));
+    const QString folder = QFileInfo(kfm).absolutePath();
+    if (model) *model = foundFile(folder, QString::fromStdString(file.model_path));
+    for (const auto& s : file.sequences) {
+        const QString kf = foundFile(folder, QString::fromStdString(s.kf_filename));
+        const QString name = QFileInfo(QString::fromStdString(s.kf_filename).replace('\\', '/')).completeBaseName();
+        if (!kf.isEmpty()) list.push_back({QString("%1  (%2)").arg(name).arg(s.id), kf, s.anim_index});
+    }
+    return list;
+}
+
+std::vector<MainWindow::Animation> MainWindow::animationsFor(const QString& model) {
+    std::vector<Animation> list;
+    QDir res = QFileInfo(model).absoluteDir();
+    while (res.dirName().compare("res", Qt::CaseInsensitive) != 0)
+        if (!res.cdUp()) return list;
+    const auto [known, added] = kfms_.try_emplace(res.path());
+    if (added)
+        for (QDirIterator i(foundFile(res.path(), "animations"), {"*.kfm"}, QDir::Files, QDirIterator::Subdirectories); i.hasNext();) known->second << i.next();
+    const QString name = QFileInfo(model).fileName();
+    for (const QString& kfm : known->second) {
+        const auto bytes = bytesOf(kfm);
+        if (!QByteArray(reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(std::min<size_t>(bytes.size(), 400))).contains(name.toUtf8()) &&
+            !QString::fromLatin1(reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(std::min<size_t>(bytes.size(), 400))).contains(name, Qt::CaseInsensitive))
+            continue;
+        try {
+            QString of;
+            auto found = animationsIn(kfm, &of);
+            if (QFileInfo(of) == QFileInfo(model)) list.insert(list.end(), found.begin(), found.end());
+        } catch (const std::exception&) {}
+    }
+    return list;
+}
+
+void MainWindow::fillAnimations(std::vector<Animation> list, const QString& chosen) {
+    animations_ = std::move(list);
+    std::stable_sort(animations_.begin(), animations_.end(), [](const Animation& a, const Animation& b) { return a.name.compare(b.name, Qt::CaseInsensitive) < 0; });
+    sequences_->clear();
+    const auto* own = gl_widget_->animation();
+    sequences_->addItem(own && own->animated() ? "The model's own animation" : "Standing still");
+    int row = 0;
+    for (const auto& a : animations_) {
+        sequences_->addItem(a.name);
+        if (a.file == chosen) row = sequences_->count() - 1;
+    }
+    anim_bar_->setVisible(own && (own->animated() || !animations_.empty()));
+    sequences_->setCurrentIndex(row);
+    playAnimation(row);
+}
+
+void MainWindow::playAnimation(int row) {
+    auto* a = gl_widget_->animation();
+    if (!a) return;
+    play_->setChecked(false);
+    a->stop();
+    QStringList text;
+    if (row > 0 && row <= static_cast<int>(animations_.size())) {
+        const auto& chosen = animations_[static_cast<size_t>(row) - 1];
+        try {
+            const auto missing = a->play(lu::assets::nif_parse(bytesOf(chosen.file)), chosen.sequence);
+            if (!missing.empty()) text << QString("%1 parts are not in this model").arg(missing.size());
+        } catch (const std::exception& e) {
+            text << QString("can't be played: %1").arg(e.what());
+        }
+    } else {
+        for (const auto& [kind, n] : a->kinds()) text << QString("%1 %2").arg(n).arg(QString::fromStdString(kind));
+        if (!a->left_out().empty()) text << QString("not played: %1").arg(QString::fromStdString(a->left_out().front()));
+    }
+    if (a->length() > 0) text.prepend(QString("%1 s").arg(static_cast<double>(a->length()), 0, 'f', 2));
+    anim_label_->setText(" " + text.join(", "));
+    time_->setRange(0, std::max(1, static_cast<int>(a->length() * 1000.0f)));
+    gl_widget_->setTime(0);
+    play_->setEnabled(a->length() > 0);
+    play_->setChecked(a->length() > 0);
+}
+
+bool MainWindow::openAnimation(const QString& path) {
+    try {
+        const auto kf = lu::assets::nif_parse(bytesOf(path));
+        auto list = animations_;
+        std::erase_if(list, [&](const Animation& a) { return a.file == path; });
+        for (size_t i = 0; i < kf.sequences.size(); ++i) list.push_back({QString::fromStdString(kf.sequences[i].name), path, i});
+        if (kf.sequences.empty()) throw std::runtime_error("There is no animation in it.");
+        fillAnimations(std::move(list), path);
+        return true;
+    } catch (const std::exception& e) {
+        QMessageBox::warning(this, "Error", QString("Could not open %1:\n%2").arg(path, e.what()));
+        return false;
+    }
+}
+
 bool MainWindow::openFile(const QString& path)
 {
+    if (path.endsWith(".kfm", Qt::CaseInsensitive)) {
+        QString model;
+        std::vector<Animation> list;
+        try {
+            list = animationsIn(path, &model);
+        } catch (const std::exception& e) {
+            QMessageBox::warning(this, "Error", QString("Could not read %1:\n%2").arg(path, e.what()));
+            return false;
+        }
+        if (model.isEmpty()) {
+            QMessageBox::warning(this, "Error", "The model of this .kfm is not there.");
+            return false;
+        }
+        if (!openFile(model)) return false;
+        fillAnimations(std::move(list));
+        return true;
+    }
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         QMessageBox::warning(this, "Error",
@@ -108,7 +293,7 @@ bool MainWindow::openFile(const QString& path)
         hasNif_ = false;
     }
 
-    if (!gl_widget_->loadNif(data)) {
+    if (!gl_widget_->loadNif(data, path)) {
         QMessageBox::warning(this, "Error",
             QString("Failed to parse NIF file:\n%1").arg(path));
         status_label_->setText("Parse error");
@@ -119,6 +304,9 @@ bool MainWindow::openFile(const QString& path)
     QFileInfo fi(path);
     setWindowTitle(QString("NIF Viewer - %1").arg(fi.fileName()));
     if (hasNif_) buildTree();
+    fillAnimations(animationsFor(path));
+    if (const auto missing = gl_widget_->missingTextures(); !missing.isEmpty())
+        statusBar()->showMessage("Textures not found: " + missing.join(", "), 15000);
     return true;
 }
 

@@ -3,14 +3,98 @@
 #include "gamebryo/nif/nif_geometry.h"
 #include "havok/converters/hkx_geometry.h"
 
+#include <QDir>
+#include <QFile>
+#include <QOpenGLContext>
 #include <QOpenGLFunctions>
+#include <algorithm>
 #include <cmath>
 
 namespace nif_viewer {
 
+using namespace lu::assets;
 using gl_viewport::RenderMesh;
 
-NifGLWidget::NifGLWidget(QWidget* parent) : BaseGLViewport(parent) {}
+namespace {
+
+const char* kVertexShader = R"(#version 120
+attribute vec3 normal;
+attribute vec2 uv, uv2;
+uniform bool baseSecond;
+attribute vec4 color;
+varying vec3 n;
+varying vec2 baseUv, darkUv;
+varying vec4 vertexColor;
+uniform vec3 baseU, baseV, darkU, darkV;
+uniform bool darkSecond;
+void main() {
+    n = normal;
+    vec3 first = vec3(baseSecond ? uv2 : uv, 1.0), second = vec3(darkSecond ? uv2 : uv, 1.0);
+    baseUv = vec2(dot(first, baseU), dot(first, baseV));
+    darkUv = vec2(dot(second, darkU), dot(second, darkV));
+    vertexColor = color;
+    gl_Position = ftransform();
+}
+)";
+const char* kPixelShader = R"(#version 120
+varying vec3 n;
+varying vec2 baseUv, darkUv;
+varying vec4 vertexColor;
+uniform sampler2D base, dark;
+uniform bool hasBase, hasDark, hasColors, lego;
+uniform vec4 diffuse;      // and alpha
+uniform vec3 emissive;
+uniform int test;          // the alpha test: 0 always, 1 <, 2 =, 3 <=, 4 >, 5 !=, 6 >=, 7 never
+uniform float threshold;
+bool passes(float a) {
+    if (test == 1) return a < threshold;
+    if (test == 2) return abs(a - threshold) < 0.002;
+    if (test == 3) return a <= threshold;
+    if (test == 4) return a > threshold;
+    if (test == 5) return abs(a - threshold) >= 0.002;
+    if (test == 6) return a >= threshold;
+    return test != 7;
+}
+void main() {
+    vec4 color = hasColors ? vec4(vertexColor.rgb, vertexColor.a * diffuse.a) : diffuse;
+    if (hasBase) {
+        vec4 t = texture2D(base, baseUv);
+        if (!lego) color *= t;
+        else if (hasColors) color.rgb = mix(color.rgb, t.rgb, t.a);
+        else color = vec4(t.rgb, diffuse.a);
+    }
+    if (hasDark) color.rgb *= texture2D(dark, darkUv).rgb;
+    if (!passes(color.a)) discard;
+    float l = length(n) > 0.0 ? abs(dot(normalize(n), normalize(vec3(0.4, 1.0, 0.6)))) : 1.0;
+    gl_FragColor = vec4(min(color.rgb * (0.5 + 0.55 * l) + emissive * color.rgb, 1.0), color.a);
+}
+)";
+
+// "S30__name": the multishader's tag
+int shader_tag(const NifRenderMesh& m) {
+    for (const auto& n : m.source_node_chain) {
+        size_t i = 1;
+        if (n.name.size() < 4 || (n.name[0] != 'S' && n.name[0] != 's')) continue;
+        while (i < n.name.size() && std::isdigit(static_cast<unsigned char>(n.name[i]))) ++i;
+        if (i > 1 && i < 5 && n.name.compare(i, 2, "__") == 0) return std::atoi(n.name.c_str() + 1);
+    }
+    return 1;
+}
+
+} // namespace
+
+NifGLWidget::NifGLWidget(QWidget* parent) : BaseGLViewport(parent) {
+    showWireframe = false;
+    clock_.setInterval(16);
+    connect(&clock_, &QTimer::timeout, this, [this] { setTime(time_ + static_cast<float>(since_.restart()) / 1000.0f); });
+}
+
+NifGLWidget::~NifGLWidget() {
+    makeCurrent();
+    textures_.clear();
+    shader_.reset();
+    doneCurrent();
+}
 
 void NifGLWidget::onInitGL() {
     glEnable(GL_LIGHTING);
@@ -24,18 +108,27 @@ void NifGLWidget::onInitGL() {
     glLightfv(GL_LIGHT0, GL_POSITION, light_pos);
     glLightfv(GL_LIGHT0, GL_AMBIENT, light_amb);
     glLightfv(GL_LIGHT0, GL_DIFFUSE, light_dif);
+
+    shader_ = std::make_unique<QOpenGLShaderProgram>();
+    if (!shader_->addShaderFromSourceCode(QOpenGLShader::Vertex, kVertexShader) ||
+        !shader_->addShaderFromSourceCode(QOpenGLShader::Fragment, kPixelShader) || !shader_->link())
+        shader_.reset();  // plain gray instead
 }
 
-bool NifGLWidget::loadNif(const std::vector<uint8_t>& data) {
+bool NifGLWidget::loadNif(const std::vector<uint8_t>& data, const QString& path) {
     try {
-        auto nif = lu::assets::nif_parse(std::span<const uint8_t>(data.data(), data.size()));
-        buildMeshData(nif);
-        block_count_ = nif.num_blocks;
+        nif_ = nif_parse(std::span<const uint8_t>(data.data(), data.size()));
+        path_ = path;
+        buildMeshData(nif_);
+        block_count_ = nif_.num_blocks;
+        setTime(0);
         fitToVisible();
         emit fileLoaded(block_count_, total_vertices_, total_triangles_);
         return true;
     } catch (...) {
         clearMeshes();
+        parts_.clear();
+        player_.reset();
         nifMeshCount_ = 0;
         total_vertices_ = total_triangles_ = block_count_ = 0;
         update();
@@ -43,31 +136,151 @@ bool NifGLWidget::loadNif(const std::vector<uint8_t>& data) {
     }
 }
 
-void NifGLWidget::buildMeshData(const lu::assets::NifFile& nif) {
+NifGLWidget::Layer NifGLWidget::layer(const NifFile& nif, int32_t source, uint8_t clamp, const NifTextureTransform& transform, uint32_t slot,
+                                      const NifValue* description) {
+    Layer l;
+    l.slot = slot;
+    l.transform = transform;
+    l.wrap_u = clamp & 2;
+    l.wrap_v = clamp & 1;
+    if (description)
+        for (const auto& f : description->fields()) if (f.name == "Flags") l.second_uv = (f.value.as_int() & 0xff) != 0;
+    if (source < 0) return l;
+    if (const auto known = picture_of_.find(source); known != picture_of_.end()) {
+        l.picture = known->second;
+        return l;
+    }
+    QImage image;
+    for (const auto& t : nif.textures) {
+        if (static_cast<int32_t>(t.block_index) != source) continue;
+        const QString name = QString::fromStdString(t.filename);
+        try {
+            DdsImage d;
+            if (t.pixel_data_ref >= 0) {
+                d = nif_embedded_texture(nif, t.pixel_data_ref);
+            } else if (const auto file = finder_.find(QFile::encodeName(path_).toStdString(), t.filename)) {
+                const auto u = file->u8string();
+                QFile f(QString::fromUtf8(reinterpret_cast<const char*>(u.data()), static_cast<qsizetype>(u.size())));
+                if (f.open(QIODevice::ReadOnly)) {
+                    const QByteArray bytes = f.readAll();
+                    if (bytes.startsWith("DDS ")) d = dds_decode({reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size())});
+                    else image = QImage::fromData(bytes).convertToFormat(QImage::Format_RGBA8888);
+                }
+            }
+            if (d.width) image = QImage(d.rgba.data(), static_cast<int>(d.width), static_cast<int>(d.height), static_cast<int>(d.width) * 4, QImage::Format_RGBA8888).copy();
+        } catch (const std::exception&) {}
+        if (image.isNull()) missing_ << (name.isEmpty() ? QString("the picture in block %1").arg(t.pixel_data_ref) : name);
+    }
+    if (!image.isNull()) {
+        l.picture = static_cast<int>(pictures_.size());
+        pictures_.push_back(image);
+    }
+    picture_of_[source] = l.picture;
+    return l;
+}
+
+void NifGLWidget::buildMeshData(const NifFile& nif) {
     clearMeshes();
     nifMeshCount_ = 0;
     nifMeshes_.clear();
-    total_vertices_ = total_triangles_ = 0;
+    parts_.clear();
+    pictures_.clear();
+    picture_of_.clear();
+    missing_.clear();
+    if (isValid()) makeCurrent();
+    textures_.clear();
+    if (isValid()) doneCurrent();
+    time_ = 0;
+    setPlaying(false);
+    player_.emplace(nif);
 
-    auto extraction = lu::assets::extractNifGeometry(nif);
+    auto extraction = extractNifRenderGeometry(nif_without_transforms(nif));
     total_vertices_ = extraction.total_vertices;
     total_triangles_ = extraction.total_triangles;
 
     for (auto& em : extraction.meshes) {
         RenderMesh rm;
-        // The game shows one LOD level at a time: show the most detailed one. The others
-        // appear when selected in the tree.
-        rm.visible = em.lod_level == 0 && !em.lod_never_drawn;
         rm.color[0] = 0.6f; rm.color[1] = 0.65f; rm.color[2] = 0.7f; rm.color[3] = 1.0f;
         rm.wireColor[0] = 0.1f; rm.wireColor[1] = 0.1f; rm.wireColor[2] = 0.1f;
         rm.label = "NIF: " + em.name;
-        rm.vertices = std::move(em.vertices);
-        rm.normals = std::move(em.normals);
-        rm.indices = std::move(em.indices);
-        nifMeshes_[em.block_index] = {meshCount(), static_cast<int>(em.lod_level), em.lod_never_drawn};
+        rm.vertices.resize(em.vertices.size() * 3);
+        rm.normals.resize(em.vertices.size() * 3);
+        rm.indices = em.indices;
+        nifMeshes_[em.source_mesh_block] = {meshCount(), static_cast<int>(em.lod_level), em.lod_never_drawn};
+
+        Part part;
+        // The game shows one LOD level at a time: show the most detailed one. The others
+        // appear when selected in the tree.
+        part.shown = em.lod_level == 0 && !em.lod_never_drawn;
+        rm.visible = part.shown;
+        part.lego = shader_tag(em) == 1;
+        for (const auto& v : em.vertices) {
+            part.uv.insert(part.uv.end(), v.uv, v.uv + 2);
+            part.uv2.insert(part.uv2.end(), v.uv2, v.uv2 + 2);
+            if (em.has_vertex_colors) part.colors.insert(part.colors.end(), v.color, v.color + 4);
+        }
+        const auto& source = em.material.resolved_state.sources.texturing;
+        if (source.present)
+            for (const auto& t : nif.texturing_properties) {
+                if (t.block_index != source.property_block) continue;
+                const NifObject* o = t.block_index < nif.objects.size() ? &nif.objects[t.block_index] : nullptr;
+                part.base = layer(nif, t.base_texture_source_ref, t.base_texture_clamp_mode, t.base_texture_transform, 0, o ? o->find("Base Texture") : nullptr);
+                part.dark = layer(nif, t.dark_texture_source_ref, t.dark_texture_clamp_mode, t.dark_texture_transform, 1, o ? o->find("Dark Texture") : nullptr);
+            }
+        part.local = std::move(em);
+        parts_.push_back(std::move(part));
         addMesh(std::move(rm));
     }
     nifMeshCount_ = meshCount();
+    textures_.resize(pictures_.size());
+}
+
+void NifGLWidget::setPlaying(bool on) {
+    if (on && player_) {
+        since_.start();
+        clock_.start();
+    } else {
+        clock_.stop();
+    }
+}
+
+void NifGLWidget::setTime(float seconds) {
+    time_ = seconds;
+    if (!player_) return;
+    const NifPose pose = player_->at(seconds);
+    for (size_t i = 0; i < parts_.size() && i < meshes_.size(); ++i) {
+        Part& part = parts_[i];
+        const NifRenderMesh& local = part.local;
+        RenderMesh& mesh = meshes_[i];
+        const auto found = pose.geometry.find(local.source_node_block);
+        if (found == pose.geometry.end()) continue;
+        const NifGeometryState& s = found->second;
+        mesh.visible = part.shown && s.visible;
+        if (!nif_skin(nif_, local, pose, mesh.vertices, mesh.normals)) {
+            const auto& w = s.world;
+            for (size_t v = 0; v < local.vertices.size(); ++v) {
+                const auto& from = local.vertices[v];
+                for (size_t k = 0; k < 3; ++k) {
+                    mesh.vertices[v * 3 + k] = w[k] * from.position[0] + w[4 + k] * from.position[1] + w[8 + k] * from.position[2] + w[12 + k];
+                    mesh.normals[v * 3 + k] = w[k] * from.normal[0] + w[4 + k] * from.normal[1] + w[8 + k] * from.normal[2];
+                }
+            }
+        }
+        if (s.has_material) {
+            part.diffuse = {s.diffuse[0], s.diffuse[1], s.diffuse[2], std::clamp(s.alpha, 0.0f, 1.0f)};
+            part.emissive = s.emissive;
+        } else {
+            part.diffuse = {1, 1, 1, 1};
+            part.emissive = {};
+        }
+        for (Layer* l : {&part.base, &part.dark}) {
+            const NifGeometryState::Texture* moved = nullptr;
+            for (const auto& t : s.textures) if (!t.shader_map && t.slot == l->slot) moved = &t;
+            l->matrix = nif_texture_matrix(l->transform, moved);
+        }
+    }
+    emit timeChanged(time_);
+    update();
 }
 
 void NifGLWidget::loadHkxOverlay(const Hkx::ParseResult& hkxResult) {
@@ -99,8 +312,92 @@ void NifGLWidget::clearHkxOverlay() {
     update();
 }
 
+QOpenGLTexture* NifGLWidget::texture(int picture) {
+    if (picture < 0 || picture >= static_cast<int>(textures_.size())) return nullptr;
+    auto& t = textures_[static_cast<size_t>(picture)];
+    if (!t) {
+        t = std::make_unique<QOpenGLTexture>(pictures_[static_cast<size_t>(picture)]);  // its first row is v = 0, as in Direct3D
+        t->setMinMagFilters(QOpenGLTexture::LinearMipMapLinear, QOpenGLTexture::Linear);
+    }
+    return t.get();
+}
+
+void NifGLWidget::drawPart(int index) {
+    const RenderMesh& mesh = meshes_[static_cast<size_t>(index)];
+    const Part& part = parts_[static_cast<size_t>(index)];
+    const auto& state = part.local.material.resolved_state;
+    auto* gl = QOpenGLContext::currentContext()->functions();
+    auto& s = *shader_;
+    s.bind();
+
+    auto bind = [&](const Layer& l, int unit, const char* name, const char* has, const char* u, const char* v) {
+        QOpenGLTexture* t = texture(l.picture);
+        s.setUniformValue(has, t != nullptr);
+        s.setUniformValue(name, unit);
+        s.setUniformValue(u, l.matrix[0], l.matrix[1], l.matrix[2]);
+        s.setUniformValue(v, l.matrix[3], l.matrix[4], l.matrix[5]);
+        if (!t) return;
+        t->setWrapMode(QOpenGLTexture::DirectionS, l.wrap_u ? QOpenGLTexture::Repeat : QOpenGLTexture::ClampToEdge);
+        t->setWrapMode(QOpenGLTexture::DirectionT, l.wrap_v ? QOpenGLTexture::Repeat : QOpenGLTexture::ClampToEdge);
+        t->bind(static_cast<uint>(unit));
+    };
+    bind(part.base, 0, "base", "hasBase", "baseU", "baseV");
+    bind(part.dark, 1, "dark", "hasDark", "darkU", "darkV");
+    s.setUniformValue("baseSecond", part.base.second_uv);
+    s.setUniformValue("darkSecond", part.dark.second_uv);
+    s.setUniformValue("lego", part.lego);
+    s.setUniformValue("hasColors", !part.colors.empty());
+    s.setUniformValue("diffuse", part.diffuse[0], part.diffuse[1], part.diffuse[2], part.diffuse[3]);
+    s.setUniformValue("emissive", part.emissive[0], part.emissive[1], part.emissive[2]);
+
+    // NiAlphaProperty: 1 blend, 2-5 source, 6-9 destination, 10 test, 11-13 its function (counted from bit 0 as 1)
+    const bool blends = state.has_alpha && (state.alpha_flags & 1), tests = state.has_alpha && (state.alpha_flags & 0x200);
+    s.setUniformValue("test", tests ? state.alpha_flags >> 10 & 7 : 0);
+    s.setUniformValue("threshold", state.alpha_threshold / 255.0f);
+    if (blends) {
+        static const GLenum factors[] = {GL_ONE, GL_ZERO, GL_SRC_COLOR, GL_ONE_MINUS_SRC_COLOR, GL_DST_COLOR, GL_ONE_MINUS_DST_COLOR, GL_SRC_ALPHA,
+                                         GL_ONE_MINUS_SRC_ALPHA, GL_DST_ALPHA, GL_ONE_MINUS_DST_ALPHA, GL_SRC_ALPHA_SATURATE};
+        glEnable(GL_BLEND);
+        glBlendFunc(factors[std::min(state.alpha_flags >> 1 & 15, 10)], factors[std::min(state.alpha_flags >> 5 & 15, 10)]);
+    }
+    if (state.has_z_buffer && !(state.z_buffer_flags & 2)) glDepthMask(GL_FALSE);
+
+    auto attribute = [&](const char* name, const std::vector<float>& values, int width, std::initializer_list<float> none) {
+        const int at = s.attributeLocation(name);
+        if (at < 0) return;
+        if (values.size() == mesh.vertices.size() / 3 * static_cast<size_t>(width)) {
+            s.enableAttributeArray(at);
+            s.setAttributeArray(at, values.data(), width);
+        } else {
+            s.disableAttributeArray(at);
+            std::vector<float> v(none);
+            s.setAttributeValue(at, v.data(), width, 1);
+        }
+    };
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glVertexPointer(3, GL_FLOAT, 0, mesh.vertices.data());
+    attribute("normal", mesh.normals, 3, {0, 0, 0});
+    attribute("uv", part.uv, 2, {0, 0});
+    attribute("uv2", part.uv2, 2, {0, 0});
+    attribute("color", part.colors, 4, {1, 1, 1, 1});
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(mesh.indices.size()), GL_UNSIGNED_INT, mesh.indices.data());
+    for (const char* name : {"normal", "uv", "uv2", "color"}) s.disableAttributeArray(name);
+    glDisableClientState(GL_VERTEX_ARRAY);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+    for (uint unit : {1u, 0u}) {
+        gl->glActiveTexture(GL_TEXTURE0 + unit);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+    s.release();
+}
+
 void NifGLWidget::paintGL() {
+    // Opaque for the window behind it, whatever is blended on top
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
     camera().applyGLTransform();
@@ -113,11 +410,15 @@ void NifGLWidget::paintGL() {
     glLightfv(GL_LIGHT0, GL_POSITION, light_pos);
 
     if (meshes_.empty()) return;
+    const bool colors = showColors && shader_;
 
     // Pass 1: Solid fill
     glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(1.0f, 1.0f);
 
+    std::vector<std::pair<float, int>> see_through;  // drawn last, the farthest first
+    float eye[3];
+    camera().getPosition(eye);
     for (int mi = 0; mi < static_cast<int>(meshes_.size()); ++mi) {
         const auto& mesh = meshes_[mi];
         if (mesh.vertices.empty() || mesh.indices.empty() || (!mesh.visible && mi != selectedIdx_)) continue;
@@ -127,6 +428,19 @@ void NifGLWidget::paintGL() {
         if (!isNif && !showHkx) continue;
 
         bool selected = (mi == selectedIdx_);
+
+        if (isNif && colors && !selected) {
+            const auto& state = parts_[static_cast<size_t>(mi)].local.material.resolved_state;
+            if (state.has_alpha && (state.alpha_flags & 1)) {
+                float low[3], high[3], d = 0;
+                meshBounds(mesh, low, high);
+                for (int k = 0; k < 3; ++k) d += std::pow((low[k] + high[k]) / 2 - eye[k], 2.0f);
+                see_through.emplace_back(d, mi);
+            } else {
+                drawPart(mi);
+            }
+            continue;
+        }
 
         glEnableClientState(GL_VERTEX_ARRAY);
         glVertexPointer(3, GL_FLOAT, 0, mesh.vertices.data());
@@ -157,6 +471,8 @@ void NifGLWidget::paintGL() {
         glDisableClientState(GL_NORMAL_ARRAY);
         glDisableClientState(GL_VERTEX_ARRAY);
     }
+    std::stable_sort(see_through.begin(), see_through.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    for (const auto& [distance, mi] : see_through) drawPart(mi);
 
     glDisable(GL_POLYGON_OFFSET_FILL);
 

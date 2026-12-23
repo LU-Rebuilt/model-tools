@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 COMPONENTS Widgets OpenGLWidgets REQUIRED)
+find_package(Qt6 COMPONENTS Widgets OpenGL OpenGLWidgets REQUIRED)
 find_package(OpenGL REQUIRED)
 
 include(FetchContent)
@@ -44,7 +44,7 @@ add_executable(nif_viewer
     src/nif_viewer/main_window.cpp src/nif_viewer/main_window.h
     src/nif_viewer/nif_gl_widget.cpp src/nif_viewer/nif_gl_widget.h
 )
-target_link_libraries(nif_viewer PRIVATE gl_viewport lu_assets qt_common)
+target_link_libraries(nif_viewer PRIVATE gl_viewport lu_assets qt_common Qt6::OpenGL)
 target_include_directories(nif_viewer PRIVATE src/nif_viewer)
 
 # HKX collision viewer
