@@ -1,6 +1,8 @@
 #include "main_window.h"
+#include "appearance.h"
 
 #include <QApplication>
+#include <QMenuBar>
 #include <QSurfaceFormat>
 
 int main(int argc, char* argv[])
@@ -17,7 +19,9 @@ int main(int argc, char* argv[])
     app.setOrganizationName("LU-Rebuilt");
     app.setApplicationName("NifViewer");
 
+    qt_common::applyAppearance();  // before the window is made
     MainWindow window;
+    qt_common::addAppearanceMenu(window.menuBar());
     window.show();
 
     // If a file path was passed as argument, open it immediately.

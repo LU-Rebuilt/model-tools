@@ -10,8 +10,10 @@
 // If a path is given, loads it immediately. Otherwise use File > Open.
 
 #include "main_window.h"
+#include "appearance.h"
 
 #include <QApplication>
+#include <QMenuBar>
 #include <QSurfaceFormat>
 
 int main(int argc, char* argv[]) {
@@ -27,7 +29,9 @@ int main(int argc, char* argv[]) {
     app.setOrganizationName("LU-Rebuilt");
     app.setApplicationName("HkxViewer");
 
+    qt_common::applyAppearance();  // before the window is made
     hkx_viewer::MainWindow window;
+    qt_common::addAppearanceMenu(window.menuBar());
     window.show();
 
     if (argc > 1) {
