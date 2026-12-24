@@ -129,6 +129,7 @@ jobs:
         run: |
           mkdir -p dist
           cp build/Release/*.exe dist/
+          rm -f dist/*_tests.exe
           for exe in dist/*.exe; do windeployqt "$exe" 2>/dev/null || true; done
           # Microsoft's C++ runtime, which not every PC has
           VS=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -property installationPath)
@@ -201,34 +202,37 @@ jobs:
         run: |
           for f in build/nif_viewer build/hkx_viewer build/lxfml_viewer; do lipo "$f" -verify_arch x86_64 arm64; done
           mkdir -p dist
-          APP=dist/ModelTools.app
-          mkdir -p "$APP/Contents/MacOS"
-          cp build/nif_viewer build/hkx_viewer build/lxfml_viewer "$APP/Contents/MacOS/"
-          cat > "$APP/Contents/Info.plist" << 'PLIST'
+          # An app for each viewer: a Mac app starts one program
+          for one in nif_viewer:NIFViewer hkx_viewer:HKXViewer lxfml_viewer:LXFMLViewer; do
+            program=${one%%:*}; name=${one##*:}
+            APP=dist/$name.app
+            mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+            cp "build/$program" "$APP/Contents/MacOS/"
+            cat > "$APP/Contents/Info.plist" << PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
           <dict>
-            <key>CFBundleExecutable</key><string>nif_viewer</string>
-            <key>CFBundleName</key><string>ModelTools</string>
-            <key>CFBundleIdentifier</key><string>com.lu-rebuilt.modeltools</string>
+            <key>CFBundleExecutable</key><string>$program</string>
+            <key>CFBundleName</key><string>$name</string>
+            <key>CFBundleIdentifier</key><string>com.lu-rebuilt.$name</string>
             <key>CFBundleVersion</key><string>1.0</string>
           </dict>
           </plist>
           PLIST
-          macdeployqt "$APP" -verbose=1
-          mkdir -p "$APP/Contents/Resources"
-          cp LICENSE THIRD_PARTY_NOTICES "$APP/Contents/Resources/"
-          echo "Source code: https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA" > "$APP/Contents/Resources/SOURCE.txt"
-          # arm64 Macs run signed code only.
-          codesign --force --deep --sign - "$APP"
-          codesign --verify --deep "$APP"
+            macdeployqt "$APP" -verbose=1
+            cp LICENSE THIRD_PARTY_NOTICES "$APP/Contents/Resources/"
+            echo "Source code: https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA" > "$APP/Contents/Resources/SOURCE.txt"
+            # arm64 Macs run signed code only.
+            codesign --force --deep --sign - "$APP"
+            codesign --verify --deep "$APP"
+          done
           # One archive for both architectures, under both of the names people download.
           out="$ARTIFACT-macos-arm64.$FORMAT"
           if [ "$FORMAT" = zip ]; then
-            (cd dist && zip -qry "../$out" ModelTools.app)
+            (cd dist && zip -qry "../$out" NIFViewer.app HKXViewer.app LXFMLViewer.app)
           else
-            tar -czf "$out" -C dist ModelTools.app
+            tar -czf "$out" -C dist NIFViewer.app HKXViewer.app LXFMLViewer.app
           fi
           cp "$out" "$ARTIFACT-macos-x86_64.$FORMAT"
 

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5 CACHE STRING "" FORCE)
-project(model-tools VERSION 0.1.0 LANGUAGES CXX DESCRIPTION "LEGO Universe 3D model viewers (NIF, HKX, LXFML)")
+project(model-tools VERSION 1.1.0 LANGUAGES CXX DESCRIPTION "LEGO Universe 3D model viewers (NIF, HKX, LXFML)")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
