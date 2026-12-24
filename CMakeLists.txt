@@ -48,6 +48,20 @@ add_executable(nif_viewer
 target_link_libraries(nif_viewer PRIVATE gl_viewport lu_assets qt_common Qt6::OpenGL)
 target_include_directories(nif_viewer PRIVATE src/nif_viewer)
 
+# Needs a client's files: nif_viewer_tests <res folder>
+if(PROJECT_IS_TOP_LEVEL)
+    enable_testing()
+    add_executable(nif_viewer_tests
+        tests/nif_viewer_tests.cpp
+        src/nif_viewer/nif_gl_widget.cpp src/nif_viewer/nif_gl_widget.h
+        src/nif_viewer/model_animations.cpp src/nif_viewer/model_animations.h
+    )
+    target_link_libraries(nif_viewer_tests PRIVATE gl_viewport lu_assets Qt6::OpenGL)
+    target_include_directories(nif_viewer_tests PRIVATE src/nif_viewer)
+    add_test(NAME nif_viewer_tests COMMAND nif_viewer_tests)
+    set_tests_properties(nif_viewer_tests PROPERTIES SKIP_RETURN_CODE 77)
+endif()
+
 # HKX collision viewer
 add_executable(hkx_viewer
     src/hkx_viewer/main.cpp

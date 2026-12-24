@@ -76,6 +76,9 @@ public:
     void setPlaying(bool on);
     float time() const { return time_; }
     void setTime(float seconds);
+    // After setTime for another animation: move the camera along if that has the model somewhere
+    // else. Minifigs rest above the ground, and their animations have them on it.
+    void follow();
 
     QStringList missingTextures() const { return missing_; }
 
@@ -123,6 +126,7 @@ private:
         int shader = 0;
     };
     void releaseGL();
+    std::array<float, 3> middle(float* size = nullptr) const;  // of what is shown
     void buildMeshData(const lu::assets::NifFile& nif);
     void addParts(const lu::assets::NifFile& nif, int attached);
     Layer layer(const lu::assets::NifFile& nif, int32_t source, uint8_t clamp, const lu::assets::NifTextureTransform& transform, uint32_t slot,
@@ -146,6 +150,7 @@ private:
     QTimer clock_;
     QElapsedTimer since_;
     float time_ = 0;
+    std::array<float, 3> seen_{};          // the middle of the model when the camera was put on it
 
     int nifMeshCount_ = 0;   // meshes_[0..nifMeshCount_) are NIF
     // meshes_[nifMeshCount_..end) are HKX overlay

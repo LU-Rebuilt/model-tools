@@ -164,6 +164,7 @@ bool NifGLWidget::loadNif(const std::vector<uint8_t>& data, const QString& path)
         block_count_ = nif_.num_blocks;
         setTime(0);
         fitToVisible();
+        seen_ = middle();
         emit fileLoaded(block_count_, total_vertices_, total_triangles_);
         return true;
     } catch (...) {
@@ -404,6 +405,28 @@ void NifGLWidget::setTime(float seconds) {
         }
     }
     emit timeChanged(time_);
+    update();
+}
+
+std::array<float, 3> NifGLWidget::middle(float* size) const {
+    std::array<float, 3> low{}, high{}, out{};
+    computeVisibleBounds(low.data(), high.data());
+    for (size_t k = 0; k < 3; ++k) {
+        out[k] = (low[k] + high[k]) / 2;
+        if (size) *size = std::max(*size, high[k] - low[k]);
+    }
+    return out;
+}
+
+void NifGLWidget::follow() {
+    float size = 0, moved = 0;
+    const auto now = middle(&size);
+    for (size_t k = 0; k < 3; ++k) moved = std::max(moved, std::abs(now[k] - seen_[k]));
+    if (moved <= size / 4) return;  // a step or a jump is no reason to move the view
+    camera().centerX += now[0] - seen_[0];
+    camera().centerY += now[1] - seen_[1];
+    camera().centerZ += now[2] - seen_[2];
+    seen_ = now;
     update();
 }
 

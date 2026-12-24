@@ -173,6 +173,7 @@ void MainWindow::playAnimation(int row) {
     anim_label_->setText(" " + text.join(", "));
     time_->setRange(0, std::max(1, static_cast<int>(a->length() * 1000.0f)));
     gl_widget_->setTime(0);
+    gl_widget_->follow();
     play_->setEnabled(a->length() > 0);
     play_->setChecked(a->length() > 0);
 }
