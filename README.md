@@ -10,6 +10,8 @@ Part of the [LU-Rebuilt](https://github.com/LU-Rebuilt) project.
 
 ### nif_viewer
 
+![A Stromling in the NIF viewer, playing its own animation](docs/images/nif-viewer.png)
+
 3D viewer for Gamebryo NIF mesh files.
 
 ```
@@ -42,6 +44,8 @@ nif_viewer [file.nif | file.kfm] [animation.kf] [--screenshot out.png [seconds]]
 
 ### hkx_viewer
 
+![Collision shapes in the HKX viewer](docs/images/hkx-viewer.png)
+
 Viewer for Havok HKX physics/collision files (binary packfile and XML formats).
 
 ```
@@ -62,6 +66,8 @@ hkx_viewer [file.hkx]
 - `Esc` — Deselect
 
 ### lxfml_viewer
+
+![A ship of bricks in the LXFML viewer](docs/images/lxfml-viewer.png)
 
 Viewer for LEGO brick models in LXFML and LXF formats.
 
