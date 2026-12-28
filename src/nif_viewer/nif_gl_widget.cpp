@@ -1,7 +1,7 @@
 #include "nif_gl_widget.h"
 #include "gl_helpers.h"
 #include "gamebryo/nif/nif_geometry.h"
-#include "havok/converters/hkx_geometry.h"
+#include "common/hkx_overlay.h"
 
 #include <QDir>
 #include <QFile>
@@ -433,22 +433,7 @@ void NifGLWidget::follow() {
 void NifGLWidget::loadHkxOverlay(const Hkx::ParseResult& hkxResult) {
     // Remove any previous HKX overlay meshes
     clearHkxOverlay();
-
-    // Extract geometry from the HKX result
-    auto geo = Hkx::extractGeometry(hkxResult);
-
-    for (auto& em : geo.meshes) {
-        if (em.vertices.empty() || em.indices.empty()) continue;
-        RenderMesh rm;
-        // Collision meshes: semi-transparent red/orange
-        rm.color[0] = 1.0f; rm.color[1] = 0.4f; rm.color[2] = 0.2f; rm.color[3] = 0.4f;
-        rm.wireColor[0] = 1.0f; rm.wireColor[1] = 0.5f; rm.wireColor[2] = 0.2f;
-        rm.label = "HKX: " + em.label;
-        rm.vertices = std::move(em.vertices);
-        rm.indices = std::move(em.indices);
-        addMesh(std::move(rm));
-    }
-
+    for (auto& mesh : model_tools::hkxOverlay(hkxResult)) addMesh(std::move(mesh));
     update();
 }
 

@@ -26,7 +26,8 @@ nif_viewer [file.nif | file.kfm] [animation.kf] [--screenshot out.png [seconds]]
 - Colors follow the game's default LEGO shader. Its reflections and highlights, and the game's other shaders, are not
   reproduced: those parts get texture times color. So do blended parts without vertex colors and without a shader tag
   in their name, such as the icons over characters' heads
-- HKX collision overlay (semi-transparent orange, togglable)
+- HKX collision overlay (togglable): orange for what the game collides with, with its convex radius; grey for scene
+  meshes, which never collide
 - Generate HKX collision shapes from NIF geometry (File > Generate HKX)
 - Save generated HKX files (File > Save HKX)
 - NIF structure tree (blocks, meshes, nodes, materials, textures, animations)
