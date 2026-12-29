@@ -78,7 +78,7 @@ lxfml_viewer [file.lxfml or file.lxf]
 
 **Features:**
 - Loads .lxfml (XML) and .lxf (ZIP archive containing IMAGE100.LXFML)
-- Supports all three LXFML versions: v2 (Models), v4 (Scene/LDD), v5 (Bricks/LU)
+- Supports the LXFML versions 2 (Models), 4 (Scene/LDD) and 5 (Bricks/LU). Files of other versions can open too, but the viewer was not checked with them
 - Brick geometry loaded from .g primitive files via configurable client root
 - Per-brick material colors from LEGO color database (80+ colors)
 - Model structure tree (bricks, parts, cameras, rigid systems)
